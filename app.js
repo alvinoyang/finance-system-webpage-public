@@ -2626,7 +2626,7 @@ function buildShiftForm(f) {
     if (ap) {
       const items = ap.items.concat(((mine.items || {})[ap.type] || []).filter(x => !ap.items.includes(x)));
       act = combo({ id: "f-shift-activity", name: "activity", label: `Which ${ap.item}`, groups: [[null, items]], value: vals.description || "",
-                    newLabel: `A new ${ap.item}…`, placeholder: ap.item === "grant" ? "The grant's name" : ap.item === "session" ? "Medical students, Sim, CBL…" : "Its name",
+                    newLabel: `A new ${ap.item}…`, placeholder: ap.item === "grant" ? "The grant's name" : ap.item === "session" ? "Medical students (CBL), Sim…" : "Its name",
                     onChange: v => setVal("description", v) });
       actBox.append(act.el);
       const nf = numField("hours", vals.hours, setVal, "Hours");
