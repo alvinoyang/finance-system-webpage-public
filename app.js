@@ -2409,6 +2409,11 @@ function placeOfShift(fields) {
   const hit = placeList().find(pl => t.startsWith(pl.value + "-"));
   return hit ? hit.value : "";
 }
+function rateOn(ap, day) {
+  let r = null;
+  for (const [from, rate] of (ap && ap.rates) || []) if (from && String(day || "") >= from) r = rate;
+  return r && r > 0 ? r : null;
+}
 function apartOf(pl, type) { return ((pl && pl.activities) || []).find(a => a.type === type) || null; }
 function apartOfFields(fields) {
   if (!fields) return null;
@@ -2621,13 +2626,32 @@ function buildShiftForm(f) {
     if (ap) {
       const items = ap.items.concat(((mine.items || {})[ap.type] || []).filter(x => !ap.items.includes(x)));
       act = combo({ id: "f-shift-activity", name: "activity", label: `Which ${ap.item}`, groups: [[null, items]], value: vals.description || "",
-                    newLabel: `A new ${ap.item}…`, placeholder: ap.item === "grant" ? "The grant's name" : "Its name",
+                    newLabel: `A new ${ap.item}…`, placeholder: ap.item === "grant" ? "The grant's name" : ap.item === "session" ? "Medical students, Sim, CBL…" : "Its name",
                     onChange: v => setVal("description", v) });
       actBox.append(act.el);
       const nf = numField("hours", vals.hours, setVal, "Hours");
       inputs.hours = nf.input;
       nf.el.querySelector(".small") && nf.el.querySelector(".small").remove();     // no phone's record: it is not a shift
-      moreBox.append(h("div", { class: "fields glass" }, nf.el));
+      if (ap.rates) {
+        const pf = numField("pay_stipend", vals.pay_stipend, (k, v) => { pf.input.dataset.typed = v ? "1" : ""; setVal(k, v); }, "Pay");
+        inputs.pay_stipend = pf.input;
+        pf.el.querySelector(".small") && pf.el.querySelector(".small").remove();
+        { const r0 = rateOn(ap, date.value), h0 = Number(String(vals.hours || "").replace(/[,\s]/g, "")), p0 = Number(String(vals.pay_stipend || "").replace(/[,$\s]/g, ""));
+          if (vals.pay_stipend && !(r0 && h0 > 0 && Math.abs(h0 * r0 - p0) < 0.005)) pf.input.dataset.typed = "1"; }
+        const hint = h("div", { class: "gf" });
+        const fill = () => {
+          const r = rateOn(ap, date.value), hrs = Number(String(nf.input.value || "").replace(/[,\s]/g, ""));
+          hint.textContent = r ? `$${r.toLocaleString("en-CA")} an hour, filled in from the hours. Change it for a special session.`
+                               : "Type what it paid.";
+          if (r && !pf.input.dataset.typed) { pf.input.value = hrs > 0 ? (hrs * r).toFixed(2) : ""; setVal("pay_stipend", pf.input.value); }
+        };
+        nf.input.addEventListener("input", fill);
+        if (date._teachFill) date.removeEventListener("change", date._teachFill);
+        date._teachFill = fill;
+        date.addEventListener("change", fill);
+        fill();
+        moreBox.append(h("div", { class: "group" }, h("div", { class: "fields glass" }, nf.el, pf.el), hint));
+      } else moreBox.append(h("div", { class: "fields glass" }, nf.el));
       moreBox.append(noteBox());
       if (focus && motionOK()) { rest.classList.add("fadein"); moreBox.classList.add("fadein"); }
       return;
@@ -2735,6 +2759,7 @@ function buildShiftForm(f) {
                         const ap = (pl.activities || []).find(a => a.name === v), was = vals.kind;
                         vals.kind = ap ? ap.type : "";
                         if (ap || was) setVal("description", ap ? "" : v); else setVal("description", v);
+                        if ((ap ? ap.type : "") !== was) delete vals.pay_stipend;
                         if ((ap ? ap.type : "") !== was) drawMore(pl, mine, true);
                         syncStipend(); } });
     if (value && !vals.kind) vals.description = value;
@@ -2770,7 +2795,7 @@ function buildShiftForm(f) {
   const syncReady = () => {
     const c = collect(), stipend = /stipend/i.test(c.description || "");
     const missing = !c.place || !c.description || (site && !c.site && !stipend)
-      || ((c.place === "abp" || (c.place === "edlp" && stipend)) && !c.period) || (vals.kind && !c.hours);
+      || ((c.place === "abp" || (c.place === "edlp" && stipend)) && !c.period) || (vals.kind && !c.hours && !c.pay_stipend);
     sendBtn.classList.toggle("notready", !!missing);
   };
   for (const ev of ["input", "change"]) form.addEventListener(ev, syncReady);
@@ -2798,7 +2823,9 @@ function buildShiftForm(f) {
     if (fields.place && !fields.description) {
       if (apNow && act) bad(act.el, `Choose which ${apNow.item}, or type a new one`); else bad(shift && shift.el, "Choose which shift");
     }
-    if (apNow && !(Number(String(fields.hours || "").replace(/[,\s]/g, "")) > 0)) bad(inputs.hours && inputs.hours.closest(".field"), "Type the hours it took");
+    const num_ = k => Number(String(fields[k] || "").replace(/[,$\s]/g, ""));
+    if (apNow && apNow.rates) { if (!(num_("hours") > 0 || num_("pay_stipend") > 0)) bad(inputs.hours && inputs.hours.closest(".field"), "Type the hours it took, or what it paid"); }
+    else if (apNow && !(num_("hours") > 0)) bad(inputs.hours && inputs.hours.closest(".field"), "Type the hours it took");
     if ((fields.place === "abp" || (fields.place === "edlp" && /stipend/i.test(fields.description || ""))) && !fields.period)
       bad(inputs.period && inputs.period.closest(".field"), "Choose the month it is for");
     for (const k of PAY_KEYS.concat(["hours", "travel_hours", "patients"])) {
@@ -2843,7 +2870,7 @@ function buildShiftForm(f) {
     }
     if (!problems.length && !VIEW.corrects && form._dupOk !== askedFor && !/stipend/i.test(fields.description || "") && fields.place !== "abp") {
       const norm = x => String(x || "").toLowerCase().replace(/\s*\b(we|covered)\b/g, "").replace(/\s+/g, " ").trim();
-      const kindOf = f => { const ap = apartOfFields(f); return ap ? [ap.type, Number(String(f.hours || "").replace(/,/g, "")) || "", String(f.note || "").toLowerCase().split(/\s+/).filter(Boolean).join(" ")].join("|") : ""; };
+      const kindOf = f => { const ap = apartOfFields(f); return ap ? [ap.type, Number(String(f.hours || "").replace(/,/g, "")) || "", Number(String(f.pay_stipend || "").replace(/[,$]/g, "")) || "", String(f.note || "").toLowerCase().split(/\s+/).filter(Boolean).join(" ")].join("|") : ""; };
       const twin = allShifts().find(x => x.fields.place === fields.place && x.fields.date === fields.date
         && norm(x.fields.site) === norm(fields.site) && norm(x.fields.description) === norm(fields.description) && kindOf(x.fields) === kindOf(fields));
       if (twin) {
@@ -2891,7 +2918,9 @@ function allShifts() {
 function missingOf(x) {
   const pl = placeInfo(placeOfShift(x.fields)), asks = (pl && pl.asks) || [];
   const out = [];
-  if (apartOfFields(x.fields)) return x.fields.hours ? [] : ["hours"];
+  const ap_ = apartOfFields(x.fields);
+  if (ap_ && ap_.rates) return String(x.fields.pay_stipend || "").trim() ? [] : (x.fields.hours ? ["pay"] : ["hours", "pay"]);
+  if (ap_) return x.fields.hours ? [] : ["hours"];
   if (!PAID_KEYS.some(k => String(x.fields[k] || "").trim() !== "")) out.push("pay");
   if (asks.includes("patients") && !((pl && pl.optional) || []).includes("patients") && !x.fields.patients) out.push("patients");
   if (!x.fields.hours) out.push("hours");
@@ -6218,8 +6247,10 @@ function unitTone(u) {
   const x = u.parts.find(p => partState(p) === "prob");
   return x.status === "over" || x.status === "in question" ? "ask" : "prob";
 }
+function isSession(u) { return (((placeInfo(u.payer) || {}).activities) || []).some(a => a.type === u.type && a.rates); }
 function unitsWithoutPatients(units) {
   return (units || []).filter(u => {
+    if (isSession(u)) return false;
     const pl = placeInfo(u.payer);
     if (!pl || !(pl.asks || []).includes("patients") || (pl.optional || []).includes("patients")) return false;
     if (/call|stipend/.test(u.type || "") || u.local) return false;
@@ -6235,8 +6266,10 @@ function unitDid(u) {
 function workedWords(us) {
   const lists = us.filter(u => u.payer === "bochner" || u.payer === "endoscopy").length, calls = us.filter(u => /call/.test(u.type || "")).length;
   const extra = us.reduce((a, u) => a + Math.max(0, (Number((u.done || {}).shifts) || 1) - 1), 0);
-  const shifts = us.length - lists - calls + extra;
-  return [shifts ? plural(shifts, "shift") : "", calls ? plural(calls, "call") : "", lists ? plural(lists, "sedation") : ""].filter(Boolean).join(" · ") || plural(0, "shift");
+  const sessions = us.filter(isSession).length;
+  const shifts = us.length - lists - calls - sessions + extra;
+  return [shifts ? plural(shifts, "shift") : "", calls ? plural(calls, "call") : "", lists ? plural(lists, "sedation") : "",
+          sessions ? plural(sessions, "teaching session") : ""].filter(Boolean).join(" · ") || plural(0, "shift");
 }
 function unitHead(u) {
   if (/stipend/.test(u.type)) return `${PLACE_NAMES_PAGE[u.payer] || u.payer} stipend`;
