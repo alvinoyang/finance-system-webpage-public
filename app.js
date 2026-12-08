@@ -915,7 +915,7 @@ function parentName() {
 function viewTitle(v) {
   if (!v) return TAB_NAME[TAB];
   return ({ form: kindOf(v.kind).name, settings: "Settings", questions: "Questions", shifts: "Your shifts", income: "Income",
-            work: v.metric === "rate" ? "Pay per hour" : "Hours", workunit: v.title || "A shift", account: ({ "qt-tfsa": "TFSA", "qt-rrsp": "RRSP", "qt-fhsa": "FHSA" })[v.account] || "Account",
+            work: "Hours", workunit: v.title || "A shift", account: ({ "qt-tfsa": "TFSA", "qt-rrsp": "RRSP", "qt-fhsa": "FHSA" })[v.account] || "Account",
             card: v.title || "Card", trend: v.title || "History", sitting: "Monthly banking",
             saving: "What you invest", ytd: ytdTitle(v.measure), returns: "What it is worth", spending: "What you spend",
             "spending-month": v.month ? keyLabel(v.month, true) : "A month", category: v.key || "A category", networth: "Net worth", vehicle: (SNAP && SNAP.vehicle && SNAP.vehicle.name) || "Your car", insurance: "Insurance" })[v.type] || "Back";
@@ -2409,11 +2409,6 @@ function placeOfShift(fields) {
   const hit = placeList().find(pl => t.startsWith(pl.value + "-"));
   return hit ? hit.value : "";
 }
-function rateOn(ap, day) {
-  let r = null;
-  for (const [from, rate] of (ap && ap.rates) || []) if (from && String(day || "") >= from) r = rate;
-  return r && r > 0 ? r : null;
-}
 function apartOf(pl, type) { return ((pl && pl.activities) || []).find(a => a.type === type) || null; }
 function apartOfFields(fields) {
   if (!fields) return null;
@@ -2629,30 +2624,22 @@ function buildShiftForm(f) {
                     newLabel: `A new ${ap.item}…`, placeholder: ap.item === "grant" ? "The grant's name" : ap.item === "session" ? "Medical students (CBL), Sim…" : "Its name",
                     onChange: v => setVal("description", v) });
       actBox.append(act.el);
+      if (ap.teaching) {
+        const id = "f-shift-shift_start";
+        const tin = h("input", { id, name: "shift_start", type: "time", value: vals.shift_start || "" });
+        tin.addEventListener("input", () => setVal("shift_start", tin.value));
+        inputs.shift_start = tin;
+        const sf = h("div", { class: "field inline" }, h("label", { for: id, text: "Start" }), tin);
+        moreBox.append(h("div", { class: "group" }, h("div", { class: "fields glass" }, sf),
+                         h("div", { class: "gf", text: "Its hours and pay are worked out on your MacBook." })));
+        if (focus && motionOK()) { rest.classList.add("fadein"); moreBox.classList.add("fadein"); }
+        return;
+      }
       const nf = numField("hours", vals.hours, setVal, "Hours");
       inputs.hours = nf.input;
       nf.el.querySelector(".small") && nf.el.querySelector(".small").remove();     // no phone's record: it is not a shift
-      if (ap.rates) {
-        const pf = numField("pay_stipend", vals.pay_stipend, (k, v) => { pf.input.dataset.typed = v ? "1" : ""; setVal(k, v); }, "Pay");
-        inputs.pay_stipend = pf.input;
-        pf.el.querySelector(".small") && pf.el.querySelector(".small").remove();
-        { const r0 = rateOn(ap, date.value), h0 = Number(String(vals.hours || "").replace(/[,\s]/g, "")), p0 = Number(String(vals.pay_stipend || "").replace(/[,$\s]/g, ""));
-          if (vals.pay_stipend && !(r0 && h0 > 0 && Math.abs(h0 * r0 - p0) < 0.005)) pf.input.dataset.typed = "1"; }
-        const hint = h("div", { class: "gf" });
-        const fill = () => {
-          const r = rateOn(ap, date.value), hrs = Number(String(nf.input.value || "").replace(/[,\s]/g, ""));
-          hint.textContent = r ? `$${r.toLocaleString("en-CA")} an hour, filled in from the hours. Change it for a special session.`
-                               : "Type what it paid.";
-          if (r && !pf.input.dataset.typed) { pf.input.value = hrs > 0 ? (hrs * r).toFixed(2) : ""; setVal("pay_stipend", pf.input.value); }
-        };
-        nf.input.addEventListener("input", fill);
-        if (date._teachFill) date.removeEventListener("change", date._teachFill);
-        date._teachFill = fill;
-        date.addEventListener("change", fill);
-        fill();
-        moreBox.append(h("div", { class: "group" }, h("div", { class: "fields glass" }, nf.el, pf.el), hint));
-      } else moreBox.append(h("div", { class: "fields glass" }, nf.el));
-      moreBox.append(noteBox());
+      moreBox.append(h("div", { class: "fields glass" }, nf.el));
+      if (!ap.no_money) moreBox.append(noteBox());     // a kind the register protects (the practice plan) has no note
       if (focus && motionOK()) { rest.classList.add("fadein"); moreBox.classList.add("fadein"); }
       return;
     }
@@ -2664,12 +2651,14 @@ function buildShiftForm(f) {
         h("summary", {}, h("span", {}, title, " ", h("span", { class: "hint", text: hint })), icon("chevR")), h("div", { class: "fields" }, rows));
     };
     const hk = HOUR_KEYS.filter(k => asks.includes(k));
-    const pk = PAY_KEYS.filter(k => k !== "amount" && k !== "billed_total" && asks.includes(k)).concat(["amount"]);
+    const pk = PAY_KEYS.filter(k => k !== "amount" && k !== "billed_total" && asks.includes(k)).concat(pl.no_money ? [] : ["amount"]);
     const later = VIEW.corrects ? "" : "Now, or later from Your shifts";
     moreBox.append(section(hk.includes("patients") ? "What you did" : "Hours", hk.includes("patients") ? "Hours, and how many you saw" : (later || "Optional"), hk, !!VIEW.details));
-    moreBox.append(billingSection(pl, asks));
-    moreBox.append(section("What it paid", later || "Optional", pk, !!VIEW.details));
-    moreBox.append(noteBox());
+    const bill = billingSection(pl, asks);      // none at a place that sends no money: its billing is money
+    if (bill) moreBox.append(bill);
+    const paid = section("What it paid", later || "Optional", pk, !!VIEW.details);
+    if (paid) moreBox.append(paid);
+    if (!pl.no_money) moreBox.append(noteBox());
     if (focus && motionOK()) { rest.classList.add("fadein"); moreBox.classList.add("fadein"); }
   }
   function noteBox() {
@@ -2777,9 +2766,10 @@ function buildShiftForm(f) {
     if (shift && vals.kind) { put("type", vals.kind); put("description", act ? act.value : vals.description); }
     else if (shift) put("description", shift.value);
     for (const [k, inp] of Object.entries(inputs)) put(k, inp.value);
-    put("note", vals.note);
+    if (form.querySelector("#f-shift-note")) put("note", vals.note);
     for (const [k, v] of Object.entries(pre)) {
       if (!known.has(k) || k in out || k === "place" || k === "note" || k === "date" || k === "description" || inputs[k] || (site && k === "site")) continue;
+      if (pl && pl.no_money && /^(?:amount|pay_\w+|billed_\w+|ffs_billed|shadow_pct)$/.test(k)) continue;
       if (vals.kind) continue;
       if (k === "type" && (vals.place !== origPlace || (out.description || "") !== origDesc)) continue;   // the MacBook works it out again
       if (k === "site" && vals.place !== origPlace) continue;
@@ -2795,7 +2785,8 @@ function buildShiftForm(f) {
   const syncReady = () => {
     const c = collect(), stipend = /stipend/i.test(c.description || "");
     const missing = !c.place || !c.description || (site && !c.site && !stipend)
-      || ((c.place === "abp" || (c.place === "edlp" && stipend)) && !c.period) || (vals.kind && !c.hours && !c.pay_stipend);
+      || ((c.place === "abp" || (c.place === "edlp" && stipend)) && !c.period)
+      || (vals.kind && !(apartOf(placeInfo(c.place), vals.kind) || {}).teaching && !c.hours && !c.pay_stipend);
     sendBtn.classList.toggle("notready", !!missing);
   };
   for (const ev of ["input", "change"]) form.addEventListener(ev, syncReady);
@@ -2824,7 +2815,7 @@ function buildShiftForm(f) {
       if (apNow && act) bad(act.el, `Choose which ${apNow.item}, or type a new one`); else bad(shift && shift.el, "Choose which shift");
     }
     const num_ = k => Number(String(fields[k] || "").replace(/[,$\s]/g, ""));
-    if (apNow && apNow.rates) { if (!(num_("hours") > 0 || num_("pay_stipend") > 0)) bad(inputs.hours && inputs.hours.closest(".field"), "Type the hours it took, or what it paid"); }
+    if (apNow && apNow.teaching) { /* its hours and pay are the MacBook's */ }
     else if (apNow && !(num_("hours") > 0)) bad(inputs.hours && inputs.hours.closest(".field"), "Type the hours it took");
     if ((fields.place === "abp" || (fields.place === "edlp" && /stipend/i.test(fields.description || ""))) && !fields.period)
       bad(inputs.period && inputs.period.closest(".field"), "Choose the month it is for");
@@ -2870,12 +2861,15 @@ function buildShiftForm(f) {
     }
     if (!problems.length && !VIEW.corrects && form._dupOk !== askedFor && !/stipend/i.test(fields.description || "") && fields.place !== "abp") {
       const norm = x => String(x || "").toLowerCase().replace(/\s*\b(we|covered)\b/g, "").replace(/\s+/g, " ").trim();
-      const kindOf = f => { const ap = apartOfFields(f); return ap ? [ap.type, Number(String(f.hours || "").replace(/,/g, "")) || "", Number(String(f.pay_stipend || "").replace(/[,$]/g, "")) || "", String(f.note || "").toLowerCase().split(/\s+/).filter(Boolean).join(" ")].join("|") : ""; };
+      const startOf = f => { const d = String(f.shift_start || "").replace(/\D/g, ""); return d ? d.padStart(4, "0") : ""; };
+      const kindOf = f => { const ap = apartOfFields(f); return ap ? [ap.type, Number(String(f.hours || "").replace(/,/g, "")) || "", Number(String(f.pay_stipend || "").replace(/[,$]/g, "")) || "", String(f.note || "").toLowerCase().split(/\s+/).filter(Boolean).join(" "), ap.teaching ? startOf(f) : ""].join("|") : ""; };
       const twin = allShifts().find(x => x.fields.place === fields.place && x.fields.date === fields.date
         && norm(x.fields.site) === norm(fields.site) && norm(x.fields.description) === norm(fields.description) && kindOf(x.fields) === kindOf(fields));
       if (twin) {
         form._dupOk = askedFor;
-        bad(date.closest(".field"), apNow
+        bad(date.closest(".field"), apNow && apNow.teaching
+          ? `You already sent ${fields.description} for ${shortDate(fields.date)}${fields.shift_start ? " at this start" : ""}. A second session that day? Give it its start, and send. Tap Send again to send this as it is: the MacBook will hold it for a check`
+          : apNow
           ? `You already sent ${fields.description} for ${shortDate(fields.date)} with these hours. A second session of the same length? Add a note that tells it apart ("afternoon"), and send. Tap Send again to send this as it is: the MacBook will hold it for a check`
           : `You already sent this ${fields.description} shift for ${shortDate(fields.date)}. To change it, open it under Your shifts. Tap Send again to send it anyway: the MacBook will hold it for a check`);
       }
@@ -2919,9 +2913,9 @@ function missingOf(x) {
   const pl = placeInfo(placeOfShift(x.fields)), asks = (pl && pl.asks) || [];
   const out = [];
   const ap_ = apartOfFields(x.fields);
-  if (ap_ && ap_.rates) return String(x.fields.pay_stipend || "").trim() ? [] : (x.fields.hours ? ["pay"] : ["hours", "pay"]);
+  if (ap_ && ap_.teaching) return [];
   if (ap_) return x.fields.hours ? [] : ["hours"];
-  if (!PAID_KEYS.some(k => String(x.fields[k] || "").trim() !== "")) out.push("pay");
+  if (!(pl && pl.no_money) && !PAID_KEYS.some(k => String(x.fields[k] || "").trim() !== "")) out.push("pay");
   if (asks.includes("patients") && !((pl && pl.optional) || []).includes("patients") && !x.fields.patients) out.push("patients");
   if (!x.fields.hours) out.push("hours");
   return out;
@@ -2942,7 +2936,7 @@ function renderShifts() {
     let month = "", ul = null;
     for (const x of rows) {
       const m = String(x.fields.date || "").slice(0, 7);
-      if (m !== month) {
+      if (m !== month || !ul) {          // a first row with no date opens its own list too (2026-12-08: it threw)
         month = m;
         ul = h("div", { class: "list glass" });
         holder.append(h("section", { class: "section" }, h("h2", { text: m ? keyLabel(m, true) : "No date" }), ul));
@@ -3660,7 +3654,7 @@ function summaryCorp() {
   const exp = ((SNAP && SNAP.income) || {}).expected;
   if (inc) g2.append(figCard(inc, { label: inc.label.replace("Income into the corporation", "Income").replace(/ so far$/, ""), series: S.income, onOpen: () => openView({ type: "income" }),
     meta: [h("span", { class: "asof" }, exp ? h("span", { class: "expect" }, h("span", { class: "bd estimate", "aria-hidden": "true" }), `~${compact(money(exp.total), "$")} expected by Jan 31`) : (incomeVsLastYear() || "Every year, by month"))] }));
-  const { hours: whc, rate: pphc } = workRateCards();
+  const { hours: whc } = workRateCards();      // (its Pay per hour card went with step 7 of the base-pay job)
   if (whc) g2.append(whc);
   const cs = ov("cra_sent");
   if (cs) {
@@ -3670,29 +3664,16 @@ function summaryCorp() {
     card.classList.add("cra");
     g2.append(card);
   }
-  if (pphc) g2.append(pphc);
   if (g2.children.length === 4 && cs) g2.classList.add("cra-last");
   out.append(balance(g2));
   return out;
 }
 function workRateCards() {
   const out = {}, S = (SNAP && SNAP.series) || {};
-  const wh = ov("work_hours"), pph = ov("pay_per_hour");
+  const wh = ov("work_hours");
   const lagNote = o => daysFrom(o.mgh_through || o.as_of) < -35 ? `MGH counted to ${monthDay(o.mgh_through || o.as_of)}` : "";
   if (wh) out.hours = figCard(wh, { label: wh.label.replace(/ · .*/, ""), value: wholeValue(wh.value) + " h", series: S.work_hours, onOpen: () => openView({ type: "work", metric: "hours" }),
     meta: [h("span", { class: "asof", text: lagNote(wh) || "By year, by place" })] });
-  if (pph) {
-    const wc = withCommute() && pph.value_incl_travel;
-    const from = commuteFrom(pph.travel_source);
-    out.rate = figCard(pph, { label: pph.label.replace(/ · .*/, ""), value: wholeValue(wc ? pph.value_incl_travel : pph.value) + "/h",
-      basis: wc ? pph.basis_incl_travel : pph.basis, series: wc && S.pay_per_hour_incl_travel ? S.pay_per_hour_incl_travel : S.pay_per_hour,
-      why: whyLines(wc ? Object.assign({}, pph, { note: pph.note_incl_travel || pph.note }) : pph).concat(wc ? [`With travel time: the round trip to each shift counts as time worked. The travel part is ${from || "not known"}.`,
-                                      `Without it, ${wholeValue(pph.value)}/h.`]
-                                   : [`Without travel time. With it, ${wholeValue(pph.value_incl_travel || pph.value)}/h.`]),
-      onOpen: () => openView({ type: "work", metric: "rate" }),
-      meta: [h("span", { class: "asof" }, h("span", { class: "which", text: wc ? "With travel time" : "Without travel time" }),
-               lagNote(pph) ? " · " + lagNote(pph) : "")] });
-  }
   return out;
 }
 
@@ -5045,26 +5026,18 @@ function expectedCard(exp) {
 }
 
 
-const WORKVIEW = { type: "work", metric: "rate" };
+const WORKVIEW = { type: "work" };
 function renderWork(embedded) {
   const W = (SNAP && SNAP.work) || {}, C = Object.assign({}, W.cells || {});
   const V = VIEW && VIEW.type === "work" ? VIEW : WORKVIEW;
-  const feeKinds = (W.paid_apart || []).filter(a => Object.keys(W.fee_rates || {}).some(k => k.endsWith("|" + a.type)));
-  for (const a of feeKinds) {
-    const yrs = new Set(Object.keys(W.fee_rates).filter(k => k.endsWith("|" + a.type)).map(k => k.split("|")[0])
-      .concat(Object.keys(W.kinds || {}).filter(k => k.endsWith("|" + a.type) && money((W.kinds[k] || {}).hours)).map(k => k.split("|")[0])));
-    for (const yy of yrs) {
-      const fr = W.fee_rates[`${yy}|${a.type}`] || null, kd = (W.kinds || {})[`${yy}|${a.type}`] || {};
-      const counted = fr ? money(fr.hours) || 0 : 0, logged = Math.max(money(kd.hours) || 0, counted);
-      C[`${yy}|${a.type}|`] = { units: kd.units || "0", hours: String(logged), hours_awaiting_pay: String(logged - counted),
-        hours_no_pay_per_activity: "0", travel_hours: "0", pay: fr ? fr.pay : "0", pay_per_hour: fr ? fr.pay_per_hour : "0",
-        pay_per_hour_incl_travel: fr ? fr.pay_per_hour : "0", basis: kd.basis || "recorded", basis_incl_travel: kd.basis || "recorded",
-        assumed_hours: "0", fee: fr, feeKind: true, kindType: a.type, provisional: kd.provisional || "" };
-    }
-  }
+  const feeKinds = (W.paid_apart || []).filter(a => a.own_choice);
+  for (const a of feeKinds)
+    for (const [k, kd] of Object.entries(W.kinds || {}))
+      if (k.endsWith("|" + a.type) && money(kd.hours))
+        C[`${k.split("|")[0]}|${a.type}|`] = { units: kd.units || "0", hours: kd.hours, travel_hours: "0", assumed_hours: "0",
+          basis: kd.basis || "recorded", provisional: kd.provisional || "", feeKind: true, kindType: a.type };
   const p = h("div", { class: "page narrow" });
   if (!W.cells) { p.append(embedded ? h("div", { class: "card glass" }, h("p", { class: "muted", text: "These figures have not arrived yet." })) : head("Not available", "These figures have not arrived yet.")); return p; }
-  const metric = V.metric === "rate" ? "rate" : "hours";
   if (!embedded) p.append(head("Your work"));
   const years = (W.years || []).slice().reverse();
   const yearC = [["all", "All years"]].concat(years.map(y => [y, y]));
@@ -5074,51 +5047,33 @@ function renderWork(embedded) {
   V.year = V.year || (years.includes(W.default_year) ? W.default_year : years[0]); V.place = V.place || "all";
   if (!places.some(x => x[0] === V.place)) V.place = "all";      // a place this summary no longer offers
   const holder = h("div", { class: "page" });
-  const wc = withCommute();
   const pulls = () => h("div", { class: "pulls" },
-    pullDown(metric === "hours" ? "Hours" : "Pay per hour", [[["hours", "Hours"], ["rate", "Pay per hour"]]],
-      metric, v => { V.metric = v; render(); }, "Show"),
     pullDown((yearC.find(x => x[0] === V.year) || [0, V.year])[1], [yearC], V.year, v => { V.year = v; render(); }, "Which year"),
     pullDown(shortName((places.find(x => x[0] === V.place) || [0, V.place])[1]), [places], V.place, v => { V.place = v; render(); }, "Which place", { active: V.place !== "all" }));
-  const travelChanges = c => !!c && !c.feeKind && (money(c.travel_hours) > 0 || money(c.pay_per_hour_incl_travel) !== money(c.pay_per_hour));
-  const shown = C[[V.year, V.place, ""].join("|")], hasTravel = travelChanges(shown);
-  const travel = metric === "rate" && !feeKinds.some(a => a.type === V.place) && hasTravel ? segControl([["with", "With travel time"], ["without", "Without travel time"]], wc ? "with" : "without",
-    v => { save("pph_commute", v === "with"); render(); }, "Travel time", "partseg travelseg") : null;
-  p.append(...[pulls(), travel, holder].filter(Boolean));
+  p.append(pulls(), holder);
   if (!embedded) swipeAlong(h("div"), holder, BACK, null);
   const nameOf = pl => pl === "all" ? "everywhere" : (places.find(x => x[0] === pl) || [pl, pl])[1];
   const cell = (y, pl, site) => C[[y, pl, site || ""].join("|")];
-  const rate = c => money(wc ? c.pay_per_hour_incl_travel : c.pay_per_hour), other = c => money(wc ? c.pay_per_hour : c.pay_per_hour_incl_travel);
-  const rateBasis = c => c.feeKind ? ((c.fee || {}).basis || "recorded") : (wc ? c.basis_incl_travel : c.basis) || "recorded";
-  const paidHours = c => money(c.hours) - (money(c.hours_awaiting_pay) || 0) - (money(c.hours_no_pay_per_activity) || 0);
-  const paidTravel = c => c.travel_paid !== undefined && c.travel_paid !== "" ? money(c.travel_paid) : money(c.travel_hours);
-  const estRow = c => rateBasis(c) === "estimate";
-  const caveats = (c, onRate) => {
-    if (!c) return null;
-    const t = [onRate && c.too_few_shifts ? sentence(plainWords(c.too_few_shifts)) : "", c.provisional ? sentence(plainWords(c.provisional)) : ""].filter(Boolean);
-    return t.length ? h("div", { class: "fmeta" }, h("span", { class: "asof", text: t.join(" ") })) : null;
-  };
-  const thin = c => c && c.too_few_shifts ? "; too few to rest a rate on" : "";
+  const caveats = c => c && c.provisional ? h("div", { class: "fmeta" }, h("span", { class: "asof", text: sentence(plainWords(c.provisional)) })) : null;
   const before = c => { const a = (W.paid_apart || []).find(x => x.type === c.kindType), o = a && (W.paid_apart || []).find(x => x.type === a.before_counts_as);
     return a && a.starts_from && o ? ` The share of its hours that falls before ${keyLabel(a.starts_from.slice(0, 7), true)} counts as the ${o.name.toLowerCase()}.` : ""; };
   const HOURS_SAID = c => c && c.feeKind ? "Its hours are the ones you logged for it, typed in your Work tab or sent from this page." + before(c)
-                                         : V.place === "abp" ? "Hours are the ones you typed for each month." : "Hours are ones you typed, measured by your phone, or the usual length of that kind of shift.";
-  const why = c => [(metric === "hours" ? "" : c && c.feeKind ? "Paid by its contract's fee, not by the shift. " : "Your pay for each shift over its hours. ") + HOURS_SAID(c),
-                    plainSource(W.source) + "."];
+    : (V.place === "abp" ? "Hours are the ones you typed for each month." : "Hours are ones you typed, measured by your phone, or the usual length of that kind of shift.")
+      + (V.place === "all" || V.place === "mgh" ? " Teaching is left out, and an MGH shift on a day you taught." : "");
+  const why = c => [HOURS_SAID(c), plainSource(W.source) + "."];
   const draw = () => {
     clear(holder);
     const y = V.year, pl = V.place, c = cell(y, pl);
     const cur = y === String(new Date().getFullYear()) || (W.default_year === y && y === String(new Date().getFullYear() - 1));
     let lagText = "";
-    const base = metric === "hours" && W.last_typed ? W.last_typed : W.last;
-    const last = base && metric === "hours" && W.mgh_hours_to ? Object.assign({}, base, { mgh: (() => {
+    const base = W.last_typed || W.last;
+    const last = base && W.mgh_hours_to ? Object.assign({}, base, { mgh: (() => {
       const [hy, hm] = W.mgh_hours_to.split("-").map(Number), end = `${W.mgh_hours_to}-${pad(new Date(hy, hm, 0).getDate())}`;
       return end > (base.mgh || "") ? end : base.mgh; })() }) : base;
     if ((cur || y === "all") && last) {
-      const countedWord = p => (({ abp: metric === "hours" ? "month typed" : "month invoiced", bochner: "sedation typed", endoscopy: "sedation typed" })[p] || "shift typed")
-        + (metric === "rate" ? " with its pay" : "");
+      const countedWord = p => ({ abp: "month typed", bochner: "sedation typed", endoscopy: "sedation typed" })[p] || "shift typed";
       const abpMonth = d => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, 1).toLocaleDateString("en-CA", { month: "short", year: "numeric" });
-      if (pl !== "all") lagText = !last[pl] ? "" : pl === "abp" ? `Counted to your last month ${metric === "hours" ? "typed" : "invoiced"} there, ${abpMonth(last.abp)}.`
+      if (pl !== "all") lagText = !last[pl] ? "" : pl === "abp" ? `Counted to your last month typed there, ${abpMonth(last.abp)}.`
         : pl === "mgh" && last.mgh !== (base || {}).mgh
         ? `Counted to ${shortDate(last.mgh)}: every shift MGH booked you for to then is logged.`
         : `Counted to your last ${countedWord(pl)} there, ${shortDate(last[pl])}.`;
@@ -5126,7 +5081,7 @@ function renderWork(embedded) {
         const byBooking = last.mgh && last.mgh !== (base || {}).mgh && cell(y, "mgh");
         const at = (W.places || []).filter(x => last[x.value] && cell(y, x.value) && !(byBooking && x.value === "mgh"))
           .map(x => `${x.label.replace(" consulting", "")} ${x.value === "abp" ? abpMonth(last[x.value]) : monthDay(last[x.value])}`);
-        lagText = [at.length ? `Counted to the last one typed${metric === "rate" ? " with its pay" : ""} at each place: ${at.join(", ")}` : "",
+        lagText = [at.length ? `Counted to the last one typed at each place: ${at.join(", ")}` : "",
                    byBooking ? `MGH to ${monthDay(last.mgh)}, every shift it booked you for logged` : ""].filter(Boolean).join("; ") + (at.length || byBooking ? "." : "");
       }
     }
@@ -5134,7 +5089,6 @@ function renderWork(embedded) {
     const kind = t => K[`${y}|${t}`];
     const apartHere = p => (W.paid_apart || []).filter(a => p === "all" || a.place === p).map(a => ({ name: a.name, k: kind(a.type) }))
       .filter(x => x.k && money(x.k.hours));
-    const apartWords = p => apartHere(p).map(x => `${x.name} ${Math.round(money(x.k.hours)).toLocaleString("en-CA")} h`).join(", ");
     const unitWord = (place, n) => plural(n, ({ mgh: "shift or call", edlp: "shift", bochner: "sedation", endoscopy: "sedation", abp: "month" })[place] || "entry",
                                           ({ mgh: "shifts and calls", edlp: "shifts", bochner: "sedations", endoscopy: "sedations", abp: "months" })[place] || "entries");
     const unitsText = () => {
@@ -5154,10 +5108,7 @@ function renderWork(embedded) {
       holder.append(h("div", { class: "card glass" }, h("p", { class: "muted", text: `${feeKinds.some(a => a.type === pl) ? "No hours for" : "No work at"} ${nameOf(pl)} ${y === "all" ? "yet" : "in " + y}.${went}` }))); return; }
     const hrs = money(c.hours), units = Number(c.units), tr = money(c.travel_hours);
     const est = money(c.assumed_hours !== undefined && c.assumed_hours !== "" ? c.assumed_hours : c.estimated_hours);
-    const ppHours = money(c.hours_no_pay_per_activity) || 0;
-    const label = `${y === "all" ? "All years" : cur ? y + " so far" : y}, ${nameOf(pl)}` + (metric === "rate" && pl === "edlp" && kind("edlp-stipend") ? " with its stipend"
-                  : metric === "rate" && pl === "all" && kind("all:shifts") ? ", all work" : "") + (metric === "rate" && travelChanges(c) ? (wc ? ", with travel time" : ", without travel time") : "");
-    if (metric === "hours") {
+    const label = `${y === "all" ? "All years" : cur ? y + " so far" : y}, ${nameOf(pl)}`;
       const wk = y !== "all" ? (W.weekly || {})[`${y}|${pl}`] : null;
       const mon = k => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleDateString("en-CA", { month: "short" });
       const wkSpan = wk ? (wk.from.endsWith("-01") && wk.to.endsWith("-12") ? "" : `, ${mon(wk.from)} to ${mon(wk.to)}`) : "";
@@ -5170,7 +5121,6 @@ function renderWork(embedded) {
           h("div", {}, total, h("div", { class: "twosub", text: "in all" })),
           h("div", {}, h("div", { class: "v rounded", text: `${money(wk.per_week).toFixed(1)} h` }), h("div", { class: "twosub", text: `a week${wkSpan}` })))
           : total,
-        hrs && !c.feeKind && paidHours(c) < hrs - 0.5 ? h("div", { class: "fmeta" }, h("span", { class: "asof", text: `${Math.round(paidHours(c)).toLocaleString("en-CA")} h of them are ${({ mgh: "shifts and calls", edlp: "shifts", bochner: "sedations", endoscopy: "sedations", abp: "months" })[pl] || "shifts and sedations"} whose pay is in: Pay per hour divides by those` })) : null,
         h("div", { class: "fmeta" }, h("span", { class: "asof", text: [unitsText(), tr ? `${Math.round(tr)} h of travel besides` : "",
           est ? `${Math.round(est / hrs * 100)}% of the hours are the usual length of that kind of shift, not typed or measured` : ""].filter(Boolean).join(" · ") })),
         lagText ? h("div", { class: "fmeta" }, h("span", { class: "asof", text: lagText })) : null,
@@ -5191,7 +5141,7 @@ function renderWork(embedded) {
       const plan = (W.paid_apart || []).find(a => /practice plan/i.test(a.name));
       const cyc = plan && (pl === "all" || pl === plan.place) && y !== "all"
         ? (cycles.find(([k]) => k.slice(-7, -3) === y) || cycles.find(([k]) => k.slice(0, 4) === y) || null) : null;
-      const notShift = apartHere(pl), inAll = money(c.hours_no_pay_per_activity) || notShift.reduce((a1, x) => a1 + money(x.k.hours), 0);
+      const notShift = apartHere(pl), inAll = notShift.reduce((a1, x) => a1 + money(x.k.hours), 0);
       if (notShift.length || cyc) {
         const mon2 = k => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleDateString("en-CA", { month: "short", year: "numeric" });
         holder.append(h("section", { class: "section" }, h("h2", { text: `Not shift work, ${y === "all" ? "all years" : y}` }),
@@ -5200,7 +5150,7 @@ function renderWork(embedded) {
             notShift.length > 1 ? h("div", {}, h("span", { class: "k", text: "In all" }), h("span", { class: "fv num", text: `${Math.round(inAll).toLocaleString("en-CA")} h` })) : null,
             cyc ? h("div", {}, h("span", { class: "k" }, `${plan.name}'s cycle`, h("span", { class: "small muted", text: ` · ${mon2(cyc[0].slice(0, 7))} to ${mon2(cyc[0].slice(-7))}` })),
                                 h("span", { class: "fv num", text: `${Math.round(money(cyc[1].hours)).toLocaleString("en-CA")} h` })) : null),
-          h("p", { class: "foot", text: (cyc ? "The cycle's hours are what its points are paid for. " : "") + "Counted in the hours above, and in no pay per hour: the practice plan is paid in points once a year, the lead role by its contract's fee, a grant by its deposit. Hours typed for a whole cycle are spread evenly over its months." })));
+          h("p", { class: "foot", text: (cyc ? "The cycle's hours are what its points are paid for. " : "") + "Counted in the hours above: the practice plan is paid in points once a year, the lead role by its contract's fee, a grant by its deposit. Hours typed for a whole cycle are spread evenly over its months." })));
       }
       if (pl === "all") {
         const rows = (W.places || []).map(x => ({ key: x.value, label: x.label.replace(" consulting", ""), value: cell(y, x.value) ? money(cell(y, x.value).hours) : 0,
@@ -5211,65 +5161,8 @@ function renderWork(embedded) {
         if (rows.length > 1) holder.append(h("section", { class: "section" }, h("h2", { text: "By place" }),
           h("div", { class: "card glass" }, hbars(rows, v => `${Math.round(v).toLocaleString("en-CA")} h`, k => pickPlace(k)))));
       }
-    } else {
-      holder.append(h("div", { class: "trend-top" },
-        h("div", { class: "ftop" }, h("span", { class: "l", text: label }), basisDot(rateBasis(c), c.feeKind
-          ? ["Its contract's fee, a month at a time, over the hours you logged for it in those months. A month still going waits until it ends.",
-             rateBasis(c) === "estimate" ? "An estimate: its hours are typed for a whole cycle and spread evenly over its months, so when each was worked is assumed." : ""]
-          : why(c).concat([rateBasis(c) === "estimate" ? "An estimate: more of it rests on the usual length of a shift, or on travel time not measured, than on hours typed or measured." : ""]))),
-        rate(c) ? h("div", { class: "v rounded" }, estRow(c) ? h("span", { class: "about", text: "~" }) : null, `${fmtWhole$(Math.round(rate(c)))}/h`)
-                : h("div", { class: "v rounded muted", text: c.feeKind ? (c.fee ? "No hours in the months its fee covers" : `No fee in ${y === "all" ? "any year" : y}`) : "No pay in yet" }),
-        c.feeKind && !rate(c) ? null : h("div", { class: "fmeta" }, h("span", { class: "asof", text: (other(c) && Math.round(other(c)) !== Math.round(rate(c)) ? `${fmtWhole$(Math.round(other(c)))}/h ${wc ? "without" : "with"} travel time · ` : "") + (c.feeKind && c.fee ? `${fmtWhole$(Math.round(money(c.pay)))} of its fee for ${monShort(c.fee.from)} to ${monShort(c.fee.to)}` : `${fmtWhole$(Math.round(money(c.pay) - (money(c.pay_waiting) || 0)))}`)
-          + ` over ${Math.round(paidHours(c)).toLocaleString("en-CA")} h` + (wc && paidTravel(c) ? ` and ${Math.round(paidTravel(c)).toLocaleString("en-CA")} h of travel to them` : "")
-          + (paidHours(c) < hrs - 0.5 ? `, of ${Math.round(hrs).toLocaleString("en-CA")} h ${c.feeKind ? "logged" : "worked"}` : "") })),
-        null));
-      const later = [
-        c.travel_source && wc ? h("div", { class: "fmeta" }, h("span", { class: "asof commute-from" }, basisDot(c.basis_incl_travel || "recorded",
-          ["Where the travel hours came from, by share.", "Measured: both legs of the round trip seen by your phone. Worked out: one leg seen and doubled, or the usual round trip for that place. Estimate: an assumption written down, such as " + (demoShown() ? "a usual walk or drive you gave." : "the Rudd walk and the Don Valley drive.")]),
-          h("span", { class: "fold-me", text: `Travel time: ${commuteFrom(c.travel_source)}.` }))) : null,
-        wc && pl === "mgh" && ((W.commute || {}).mgh || {}).median_round_trip_hours && (y === "all" || y >= String(W.commute.mgh.from).slice(0, 4)) ? h("div", { class: "fmeta" }, h("span", { class: "asof",
-          text: `MGH's round trip, as your phone measured it: ${Math.round(Number(W.commute.mgh.median_round_trip_hours) * 60)} minutes, the middle of ${W.commute.mgh.round_trips_measured} trips since the move, from ${keyLabel(W.commute.mgh.from, true)} to ${keyLabel(W.commute.mgh.to, true)}` })) : null,
-        money(c.hours_awaiting_pay) || ppHours ? h("div", { class: "fmeta" }, h("span", { class: "asof", text: sentence([money(c.hours_awaiting_pay) ? (c.feeKind ? `${Math.round(money(c.hours_awaiting_pay))} h logged in months its fee does not count yet are left out: a month still going, or one outside the contract's term` : (pl === "all" ? `${Math.round(money(c.hours_awaiting_pay))} h of work still waiting for its pay are left out` : `${Math.round(money(c.hours_awaiting_pay))} h of ${({ abp: "months' entries", bochner: "sedations", endoscopy: "sedations" })[pl] || "shifts"} still waiting for their pay are left out`)) : "",
-          ppHours ? `${Math.round(ppHours).toLocaleString("en-CA")} h of work that is not a shift are left out${apartWords(pl) ? " (" + apartWords(pl) + ")" : ""}, since it is paid as points, a contract's fee or a grant, not by the hour` : ""].filter(Boolean).join("; ")) })) : null,
-        lagText ? h("div", { class: "fmeta" }, h("span", { class: "asof", text: lagText })) : null,
-        caveats(c, true)];
-      const sh = kind(pl + ":shifts");
-      const st = pl === "edlp" || pl === "all" ? kind("edlp-stipend") : null, ppH = apartHere(pl).reduce((a1, x) => a1 + money(x.k.hours), 0);
-      if (sh && st) holder.append(h("div", { class: "facts glass card" },
-        h("div", {}, h("span", { class: "k", text: "Without EDLP's stipend" }), h("span", { class: "fv num", text: `${fmtWhole$(Math.round(rate(sh)))}/h` })),
-        h("div", {}, h("span", { class: "k", text: `EDLP's stipend, ${plural(Number(st.units), "month")}` }), h("span", { class: "fv num", text: fmtWhole$(Math.round(money(st.pay))) })),
-        ppH ? h("div", {}, h("span", { class: "k", text: "Not shift work, left out" }), h("span", { class: "fv num", text: `${Math.round(ppH)} h` })) : null));
-      if (pl === "all") {
-        const rows = (W.places || []).map(x => {
-          const alone = K[`${y}|${x.value}:shifts`], mixed = K[`${y}|edlp-stipend`] && x.value === "edlp" || apartHere(x.value).length > 0;
-          const c2 = mixed && alone ? alone : cell(y, x.value);
-          return { key: x.value, label: x.label.replace(" consulting", ""), value: c2 ? rate(c2) : 0, est: c2 ? estRow(c2) : false,
-                   sub: c2 ? `${Math.round(paidHours(c2)).toLocaleString("en-CA")} h` + (mixed && alone ? ", shifts alone" : "") + thin(c2) : "" };
-        }).concat(feeKinds.map(a => { const c2 = cell(y, a.type);   // the lead role beside the places, by its fee (2026-10-21)
-          return { key: a.type, label: shortName(a.name), value: c2 ? rate(c2) : 0, est: c2 ? estRow(c2) : false, sub: c2 ? `${Math.round(paidHours(c2))} h, by its fee` : "" }; }))
-          .filter(r => r.value > 0).sort((a1, b1) => b1.value - a1.value);
-        if (rows.length) holder.append(h("section", { class: "section" }, h("h2", { text: "By place" }),
-          h("div", { class: "card glass" }, hbars(rows, v => `${fmtWhole$(Math.round(v))}/h`, k => pickPlace(k)))));
-      } else {
-        const rows = years.map(k => { const ck = cell(k, pl); return { label: k, value: ck ? rate(ck) : 0, on: k === y, est: ck ? estRow(ck) : false,
-          sub: ck ? `${Math.round(paidHours(ck)).toLocaleString("en-CA")} h` + thin(ck) : "" }; }).filter(r => r.value > 0);
-        if (rows.length > 1) holder.append(h("section", { class: "section" }, h("h2", { text: `${nameOf(pl)}, year by year` }), h("div", { class: "card glass" }, hbars(rows, v => `${fmtWhole$(Math.round(v))}/h`)),
-          pl === "edlp" ? h("p", { class: "foot", text: "Each year counts the monthly stipend with the shifts' pay, over the shifts' hours." }) : null));
-        bySite(k => rate(C[k]), v => `${fmtWhole$(Math.round(v))}/h`, k => `${unitWord(pl, Number(C[k].units))}, ${Math.round(paidHours(C[k])).toLocaleString("en-CA")} h`
-               + (paidHours(C[k]) < money(C[k].hours) - 0.5 ? " with pay in" : "")
-               + (wc && C[k].travel_source ? `; travel ${commuteShort(C[k].travel_source)}` : "") + thin(C[k]),
-               pl === "edlp" ? "The shifts alone: the monthly stipend belongs to no site." : "", k => estRow(C[k]));
-      }
-      if (later.some(Boolean)) holder.append(h("div", { class: "worknotes" }, later.filter(Boolean)));
-    }
-    if (metric === "hours" && pl !== "all") bySite(k => money(C[k].hours), v => `${Math.round(v).toLocaleString("en-CA")} h`, k => unitWord(pl, Number(C[k].units)), "");
-    const stEnd = W.last && W.last["edlp-stipend"], shEnd = W.last && W.last.edlp;
-    if (metric === "rate" && (pl === "edlp" || pl === "all") && kind("edlp-stipend") && stEnd && shEnd && stEnd.slice(0, 7) > shEnd.slice(0, 7) && (cur || y === "all"))
-      holder.append((W.seen && W.seen.edlp && W.seen.edlp > shEnd)
-        ? h("p", { class: "foot warnline", text: `EDLP's stipend is counted to ${monthDay(stEnd)}, its shifts to ${monthDay(shEnd)}, and your phone saw EDLP work on ${monthDay(W.seen.edlp)}. Until those shifts are typed, the figure with the stipend is too high; the shifts alone are not affected.` })
-        : h("p", { class: "foot", text: `EDLP's stipend is counted to ${monthDay(stEnd)}, its shifts to ${monthDay(shEnd)}; your phone saw no EDLP shift after that${W.seen_to ? ` (to ${monthDay(W.seen_to)})` : ""}, so the months since are stipend with no hours, which lifts the figure with the stipend.` }));
-    holder.append(h("p", { class: "foot", text: (metric === "rate" ? (c && c.feeKind ? "Its contract's fee, a month at a time, over the hours you logged for it in those months. " : `Your pay for each ${({ abp: "month's entry", bochner: "sedation", endoscopy: "sedation" })[pl] || "shift"}, over its hours` + (wc && travelChanges(c) ? " and the round trip to it" : "") + ". ") : "") + HOURS_SAID(c)
-      + (metric === "rate" && wc && travelChanges(c) ? " Travel time is measured where your phone saw both legs, doubled from one leg, or the usual round trip for that place" + (pl === "all" || pl === "endoscopy" ? (demoShown() ? ": the usual walks and drives you gave are estimates." : ": the Rudd walk and the Don Valley drive are estimates you gave.") : ".") : "") + " Worked out on the MacBook, from your Work tab and what you sent from this page." }));
+    if (pl !== "all") bySite(k => money(C[k].hours), v => `${Math.round(v).toLocaleString("en-CA")} h`, k => unitWord(pl, Number(C[k].units)), "");
+    holder.append(h("p", { class: "foot", text: HOURS_SAID(c) + " Worked out on the MacBook, from your Work tab and what you sent from this page." }));
   };
   const pickPlace = k => { V.place = k; render(); };
   function bySite(valOf, fmtV, subOf, note, estOf) {
@@ -6247,7 +6140,7 @@ function unitTone(u) {
   const x = u.parts.find(p => partState(p) === "prob");
   return x.status === "over" || x.status === "in question" ? "ask" : "prob";
 }
-function isSession(u) { return (((placeInfo(u.payer) || {}).activities) || []).some(a => a.type === u.type && a.rates); }
+function isSession(u) { return (((placeInfo(u.payer) || {}).activities) || []).some(a => a.type === u.type && a.teaching); }
 function unitsWithoutPatients(units) {
   return (units || []).filter(u => {
     if (isSession(u)) return false;
@@ -6501,7 +6394,7 @@ function renderWorkUnit() {
       h("p", { class: "fmeta", text: off ? "Its pay was written off, so it counts in no total." : "Nothing is owed for it, so it counts in no total." }));
   } else if (!m.known) {
     hero.append(h("div", { class: "v shnone", text: m.lump ? "Paid" : "Not priced yet" }), payBar(m.lump && !m.tbc ? { paid: 1, wait: 0, short: 0, over: 0, tbc: 0 } : m, "shbar big"),
-      h("p", { class: "fmeta", text: m.lump ? (isMgh ? "Paid in the month's deposit; this shift's own figure comes with MGH's billing summary." : "Paid in a deposit that covers more than this shift; its own figure is to come.")
+      h("p", { class: "fmeta", text: m.lump ? (isMgh ? "Paid in the month's deposit. This shift's own figure is in MGH's pay workbook on your MacBook: MGH's pay is never on this page." : "Paid in a deposit that covers more than this shift; its own figure is to come.")
                                    : isMgh ? `MGH prices a shift in its monthly billing summary, and pays it${mghBy ? ` by about ${shortDate(mghBy)}` : " in a later month's deposit"}.` : "Its amount is not known yet; it is filled in when the payment or its statement shows it." }));
   } else {
     const leg = h("div", { class: "shlegend" });
@@ -6524,7 +6417,7 @@ function renderWorkUnit() {
     p.append(h("div", { class: "shstats glass" },
       stat("Hours", hrs ? String(Math.round(hrs * 10) / 10) : "", trv ? `+ ${Math.round(trv * 60)} min travel` : "", hrs ? basisDot(d.hours_label, d.hours_from === "usual" ? [`Here, your usual ${String(Math.round(hrs * 10) / 10)} hours for this kind of shift, since none were typed for it. Type its hours on the shift if they were different.`] : undefined) : null),
       stat("Patients", pts ? String(pts) : "", pts && hrs ? `${(pts / hrs).toFixed(1)} an hour` : pts ? "" : u.entry_id && allShifts().some(z => z.id === u.entry_id) ? "Add on the shift" : ""),
-      stat("Per hour", perh ? fmtWhole$(perh) : "", perh ? (commute && trv ? "with travel time" : "") : m.tbc || m.lump ? "once it is priced" : "")));
+      isMgh ? null : stat("Per hour", perh ? fmtWhole$(perh) : "", perh ? (commute && trv ? "with travel time" : "") : m.tbc || m.lump ? "once it is priced" : "")));
   }
 
   const PTS = { ohip: d.patients_ohip, ifhp: d.patients_ifhp, "wsib-direct": d.patients_wsib, private: d.patients_private };
@@ -6533,7 +6426,7 @@ function renderWorkUnit() {
     const it = (wp.items || []).find(i => i.key === x.key) || {};
     const issue = issueOf(x.key), ps = partState(x), e = money(x.expected) || 0, pd = money(x.paid) || 0;
     const value = ps === "tbc" || (ps === "paid" && !e && !pd) ? "" : fmt$(ps === "wait" ? e : pd || e);
-    const words = ps === "paid" ? (e || pd ? `Paid${x.paid_date ? " " + shortDate(x.paid_date) : ""}` : "Paid in the month's deposit; its own figure to come")
+    const words = ps === "paid" ? (e || pd ? `Paid${x.paid_date ? " " + shortDate(x.paid_date) : ""}` : isMgh ? "Paid in the month's deposit" : "Paid in the month's deposit; its own figure to come")
       : ps === "prob" ? (PART_STATE_WORDS[x.status] ? `${PART_STATE_WORDS[x.status]}: ${fmt$(e)} billed` + (x.expected_by ? `, expected by ${shortDate(x.expected_by)}` : "")
                         : `Paid${x.paid_date ? " " + shortDate(x.paid_date) : ""}: ${fmt$(Math.abs(e - pd))} ${pd < e ? "less" : "more"} than the ${fmt$(e)} billed`)
       : ps === "tbc" ? (u.payer === "mgh" ? "Not priced yet: MGH's billing summary sets it" : STATUS_WORDS[x.status] || "Not priced yet")
@@ -6588,8 +6481,10 @@ function depositLabel(x) {
   const what = left !== null && amt !== null && left < amt - 0.005 ? `${fmt$(left)} left of ${fmt$(amt)}` : fmt$(x.amount);
   return `${shortDate(x.date)} · ${what}${x.label ? ` · ${x.label}` : x.source === "page" ? " · logged here" : ""}`;
 }
+function workpayMoneyAsked(i) { return !((placeInfo(i.payer) || {}).no_money); }
 function workpayAnswer(i) {
   const wp = workPay();
+  const money_ = workpayMoneyAsked(i);
   const words = i.kind === "payment" ? "This deposit" : "This payment";
   const send = (resolution, extra, said) => submit("answer", Object.assign({ question: i.id, answer: said, resolution }, extra || {}), "", said);
   const NO_SHIFTS = "No set of shifts still waiting fits this deposit; type what you know.";
@@ -6602,17 +6497,17 @@ function workpayAnswer(i) {
   const acts = [];
   if (i.kind === "payment") {
     acts.push({ label: "It paid these shifts", kind: "tinted", run: () => pickThen("Which shifts did it pay?", i.candidates, key => send("paid-by", { deposit: key }, "Paid by this deposit."), NO_SHIFTS) });
-    acts.push({ label: "It paid part of them; the rest is to come", run: () => pickThen("Which shifts, in part?", i.candidates, key => startForm("answer", { question: i.id, resolution: "partly-paid", deposit: key, answer: "Partly paid; the rest is to come." }, "work"), NO_SHIFTS) });
+    if (money_) acts.push({ label: "It paid part of them; the rest is to come", run: () => pickThen("Which shifts, in part?", i.candidates, key => startForm("answer", { question: i.id, resolution: "partly-paid", deposit: key, answer: "Partly paid; the rest is to come." }, "work"), NO_SHIFTS) });
     if (i.not_for_a_shift !== false) acts.push({ label: "It is not for any shift", run: () => send("not-owed", {}, "Not for any shift.") });
   } else if (i.kind === "ohip-no-work" || i.kind === "ohip-which") {
     acts.push({ label: "Add that day's shift or list", kind: "tinted", run: () => startForm("shift", { date: i.date }, "work") });
   } else {
     acts.push({ label: "It was paid", kind: "tinted", run: () => pickThen("By which deposit?", deposits, key => send("paid-by", { deposit: key }, "Paid by this deposit.")) });
-    acts.push({ label: "Partly paid; the rest is to come", run: () => pickThen("By which deposit, in part?", deposits, key => startForm("answer", { question: i.id, resolution: "partly-paid", deposit: key, answer: "Partly paid; the rest is to come." }, "work")) });
+    if (money_) acts.push({ label: "Partly paid; the rest is to come", run: () => pickThen("By which deposit, in part?", deposits, key => startForm("answer", { question: i.id, resolution: "partly-paid", deposit: key, answer: "Partly paid; the rest is to come." }, "work")) });
     acts.push({ label: "Rejected: write it off", run: () => send("write-off", {}, "Rejected; written off.") });
     acts.push({ label: "I resubmitted it", run: () => startForm("answer", { question: i.id, resolution: "resubmitted", answer: "Resubmitted." }, "work") });
     acts.push({ label: "Not owed", run: () => send("not-owed", {}, "Not owed.") });
-    acts.push({ label: "It was paid \u2014 let me type the amount", run: () => startForm("answer", { question: i.id, resolution: "paid-amount", answer: "Paid; the amount is typed." }, "work") });
+    if (money_) acts.push({ label: "It was paid \u2014 let me type the amount", run: () => startForm("answer", { question: i.id, resolution: "paid-amount", answer: "Paid; the amount is typed." }, "work") });
   }
   acts.push({ label: "Something else: type it", run: () => startForm("answer", { question: i.id }, "work") });
   sheet(prettyDates(i.text), "", acts, "Not now");
