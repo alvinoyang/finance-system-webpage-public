@@ -6059,7 +6059,7 @@ const CHQ_RES = new Set(["label", "payer"]);
 const PART_ORDER = ["base", "shadow", "travel", "expense", "stipend", "ohip", "private", "invoice"];
 const STATUS_WORDS = { "paid": "Paid", "settled": "Settled", "waiting": "Waiting", "waiting (amount not yet known)": "Waiting, amount not known yet",
   "waiting (bank statement not filed)": "Waiting for the bank statement", "overdue": "Overdue", "short": "Paid short", "rejected": "Rejected by OHIP",
-  "in question": "In question", "over": "Paid more than submitted", "partly paid": "Partly paid, rest to come", "details to come": "Paid; details to come",
+  "in question": "In question", "over": "Paid more than submitted", "partly paid": "Partly paid, rest to come", "details to come": "Paid; details to come", "paid (bank statement not filed)": "Paid in the month's deposit; the bank statement will show it",
   "not owed": "Not owed", "written off": "Written off", "extra": "Extra" };
 const STATUS_KIND = st => /^(paid|settled|not owed|written off|details to come)/.test(st) ? "paid" : /^(overdue|short|rejected|in question|over)/.test(st) ? "problem" : /waiting|partly/.test(st) ? "waiting" : "none";
 function workPay() { return (SNAP && SNAP.work_pay) || {}; }
@@ -6539,7 +6539,9 @@ function renderWorkUnit() {
     const it = (wp.items || []).find(i => i.key === x.key) || {};
     const issue = issueOf(x.key), ps = partState(x), e = money(x.expected) || 0, pd = money(x.paid) || 0;
     const value = ps === "tbc" || (ps === "paid" && !e && !pd) ? "" : fmt$(ps === "wait" ? e : pd || e);
-    const words = ps === "paid" ? (e || pd ? `Paid${x.paid_date ? " " + shortDate(x.paid_date) : ""}` : isMgh ? "Paid in the month's deposit" : "Paid in the month's deposit; its own figure to come")
+    const words = x.status === "settled" ? "Settled, not chased"
+      : x.status === "paid (bank statement not filed)" ? STATUS_WORDS[x.status]
+      : ps === "paid" ? (e || pd ? `Paid${x.paid_date ? " " + shortDate(x.paid_date) : ""}` : isMgh ? "Paid in the month's deposit" : "Paid in the month's deposit; its own figure to come")
       : ps === "prob" ? (PART_STATE_WORDS[x.status] ? `${PART_STATE_WORDS[x.status]}: ${fmt$(e)} billed` + (x.expected_by ? `, expected by ${shortDate(x.expected_by)}` : "")
                         : `Paid${x.paid_date ? " " + shortDate(x.paid_date) : ""}: ${fmt$(Math.abs(e - pd))} ${pd < e ? "less" : "more"} than the ${fmt$(e)} billed`)
       : ps === "tbc" ? (u.payer === "mgh" ? "Not priced yet: MGH's billing summary sets it" : STATUS_WORDS[x.status] || "Not priced yet")
