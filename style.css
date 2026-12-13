@@ -928,6 +928,52 @@ details.billing > .fields > .foot { padding: 0; }
 .shtrail { display: inline-flex; align-items: center; gap: 8px; }
 .shrow .meta.toadd { color: var(--orange); font-weight: 500; }   /* what a shift sent from here still needs (Your shifts) */
 .shnote svg { width: 13px; height: 13px; display: block; opacity: .75; }
+.pmark { width: 24px; height: 24px; flex: none; display: block; overflow: visible; }
+.pmark.wait, .pmark.closed { color: var(--ink-3); }
+.pmark.late, .pmark.partlate, .pmark.less, .pmark.ask { color: var(--red); }
+.pmark.part, .pmark.paid, .pmark.more { color: var(--green); }
+.pmark.local, .pmark.unsent { color: var(--accent); }
+.pmark.unsent circle { stroke-dasharray: 3.4 2.6; }
+.row.payrow { grid-template-columns: auto minmax(0, 1fr) auto; gap: 13px; padding-top: 10px; padding-bottom: 10px; min-height: 58px; }
+.payrow .title { font-weight: 600; overflow-wrap: normal; }
+.payrow .meta { display: block; }
+.payrow .meta .shnote { display: inline-block; vertical-align: -1px; margin-left: 6px; }
+.payrow .rd, .paystate .rd { color: var(--red); }
+.payrow .gn, .paystate .gn { color: var(--green); }
+.payrow.payfold .title { font-weight: 500; color: var(--ink-2); }
+.payrow.payfold > svg:last-child { width: 16px; height: 16px; color: var(--ink-3); }
+.paybar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 2px; min-height: 44px; }
+.payneed { color: var(--red); font-weight: 600; font-size: .95rem; text-align: left; padding: 8px 2px; min-height: 44px; }
+.payneed.on { color: var(--accent); }
+.paytools { display: inline-flex; gap: 2px; margin-left: auto; flex: none; }
+.paytools .icon-btn svg { width: 22px; height: 22px; }
+.paytools .payfilt[aria-expanded="true"] { background: var(--accent-soft); }
+.payfilters.shut { display: none; }
+.chips.payfilters { gap: 6px; }
+.payfilters .chip-b { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px 6px 7px; font-size: .8125rem; min-height: 32px; }
+.payfilters .chip-b .pmark { width: 15px; height: 15px; }
+.payfilters .chip-b[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.payfilters .chip-b .x { font-size: .75rem; margin-left: 2px; }
+.list.paydeps { background: var(--fill); box-shadow: none; }
+.list.paydeps .title { font-weight: 600; }
+.paystate { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 13px; padding: 14px 16px; }
+.paystate .pmark { width: 30px; height: 30px; }
+.paystate .main { display: grid; gap: 2px; min-width: 0; }
+.paystate .title { font-weight: 650; font-size: 1.05rem; }
+.paystate .meta { font-size: .875rem; color: var(--ink-2); }
+.paycal { padding: 8px 8px 12px; }
+.paycal-h { display: flex; align-items: center; justify-content: space-between; padding: 0 0 6px; }
+.paycal-h h2 { margin: 0; font-size: 1.05rem; }
+.paycal-h .icon-btn[disabled] { opacity: .3; }
+.paycal-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; text-align: center; }
+.paycal-g .wd { font-size: .68rem; font-weight: 600; color: var(--ink-3); padding-bottom: 4px; }
+.calday { display: grid; justify-items: center; align-content: start; gap: 3px; padding: 6px 0 5px; border-radius: 10px; min-height: 50px; color: var(--ink); }
+.calday .n { font-size: .95rem; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.calday.today .n { color: var(--accent); font-weight: 700; }
+.calday[aria-pressed="true"] { background: var(--fill); }
+.calday .mk { display: flex; gap: 2px; min-height: 15px; align-items: center; justify-content: center; }
+.calday .pmark { width: 14px; height: 14px; }
+.calday .faint { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); opacity: .5; }
 .shhero .shnone { color: var(--ink-2); font-size: 1.7rem; }
 .shsofar { font-size: .46em; font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
 .shlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8125rem; color: var(--ink-2); }
