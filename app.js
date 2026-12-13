@@ -1475,7 +1475,9 @@ function renderSitting() {
     }
     docs.append(h("div", { class: "section-h sitehead" }, h("span", { text: site })), ul);
   }
-  for (const w of (pd.inbox || [])) docs.append(h("p", { class: "foot warnline", text: `In the Inbox, waiting for a session: ${w.what || w.name} (${w.why}).` }));
+  const inboxWhat = t => prettyDates(String(t || "").replace(/^Screenshot (\d{4}-\d{2}-\d{2}) at [\d.]+\s*[AP]M\b/i, "a screenshot taken $1"));
+  const inboxWhy = t => prettyDates(String(t || "").replace(/the scan \(or its OCR pass\) makes one first/, "the MacBook reads it first"));
+  for (const w of (pd.inbox || [])) docs.append(h("p", { class: "foot warnline", text: `In the Inbox, waiting for a session: ${inboxWhat(w.what || w.name)} (${inboxWhy(w.why)}).` }));
   docs.append(h("p", { class: "foot", text: `The Inbox: Files › iCloud Drive on the phone; Finance System › Documents › Inbox on the MacBook. A tick means the MacBook has filed it, ${roundWords()}. If a tick has not come, the reason shows under the list.` }));
   const todo = (pd.documents || []).filter(d => d.state === "todo").length;
   p.append(step(1, "Download the documents", stateOf(1),
@@ -1553,7 +1555,7 @@ function renderSitting() {
     "Claude does it as you close the session. Any time: type /transfer-promos in Claude in VS Code."));
   if ((pd.year_end || []).length) {
     const ye = h("div", { class: "list glass" });
-    for (const r of pd.year_end) ye.append(h("div", { class: "row" },
+    for (const r of pd.year_end) ye.append(h("div", { class: "row yearend" },
       h("span", { class: "main" }, h("span", { class: "title", text: plainWords(r.what).split(/[:;]\s|\.\s/)[0] }), h("span", { class: "meta", text: dayName(r.date, { weekday: "short", day: "numeric", month: "long" }) })),
       money(r.amount) ? h("span", { class: "amt", text: "$" + Math.round(money(r.amount)).toLocaleString("en-CA") }) : h("span", {})));
     p.append(step(8, "Before the 31st, look once more", null, "December only: what falls between this day and the year end, so that it and both pay legs clear inside the year.", ye));
@@ -6547,7 +6549,7 @@ function renderWorkUnit() {
       : ps === "tbc" ? (u.payer === "mgh" ? "Not priced yet: MGH's billing summary sets it" : STATUS_WORDS[x.status] || "Not priced yet")
       : (pd ? `${fmt$(pd)} paid, the rest expected` : "Expected") + (x.expected_by ? ` by ${shortDate(x.expected_by)}` : "")
         + (x.status === "waiting (bank statement not filed)" ? "; the bank statement is not filed yet" : "");
-    const note = String(it.note || "").split("; ").filter(t => t && !/^(\d+ WSIB patient|submitted \$?[\d,.]+,? paid)/i.test(t)).join("; ");
+    const note = String(it.note || "").split("; ").filter(t => t && !/^((\d+|…|\.\.\.) WSIB patient|submitted \$?[\d,.…]+,? paid)/i.test(t)).join("; ");
     const said = plainWords(note).split(/;\s*/).map(t => x.expected_by ? t.replace(new RegExp(String.raw`,?\s*expected by ${x.expected_by}`), "") : t).filter(t => t.trim());
     const extra = [it.ohip_claims ? plural(Number(it.ohip_claims), "claim") + " on the remittance" : "", ...said,
                    it.answer && !/your answer/i.test(note) ? plainWords(it.answer) : ""].filter(Boolean).map(t => capFirst(prettyDates(t.trim()))).join(". ");
