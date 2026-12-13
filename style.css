@@ -419,8 +419,8 @@ button.row:active { background: var(--fill); }
 .row.kept .title { color: var(--green); }
 .row.legendrow { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .row.legendrow .bdot { margin: -8px -8px -8px -4px; }
-.row.ytdrow { grid-template-columns: minmax(0, 1fr) auto auto; }
-.row.ytdrow .bdot { margin: -8px -8px -8px -4px; }
+.row.ytdrow { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 4px; }
+.row.ytdrow .bdot { margin: -8px -8px -8px 4px; }
 .row.ytdrow .amt { text-align: right; }
 .ytdcap { margin: 0 0 4px; font-size: .84rem; color: var(--ink-2); }
 .row.ytdrow .amt .share { display: block; font-size: .84rem; font-weight: 500; color: var(--ink-2); }
