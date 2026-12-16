@@ -946,6 +946,10 @@ details.billing > .fields > .foot { padding: 0; }
 .payneed { color: var(--red); font-weight: 600; font-size: .95rem; text-align: left; padding: 8px 2px; min-height: 44px; }
 .payneed.on { color: var(--accent); }
 .paytools { display: inline-flex; gap: 2px; margin-left: auto; flex: none; }
+.partbar { display: flex; align-items: center; gap: 6px; width: 100%; max-width: 540px; justify-self: center; }
+.partbar .segs.partseg { flex: 1 1 auto; min-width: 0; max-width: none; }
+.partbar .paytools { margin-left: 0; }
+.partbar .paytools:empty { display: none; }
 .paytools .icon-btn svg { width: 22px; height: 22px; }
 .paytools .payfilt[aria-expanded="true"] { background: var(--accent-soft); }
 .payfilters.shut { display: none; }
