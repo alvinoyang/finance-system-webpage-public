@@ -6604,7 +6604,7 @@ function issueWords(i, wp) {
 function depositLabel(x) {
   const amt = money(x.amount), left = x.left === undefined || x.left === "" ? null : money(x.left);
   const what = left !== null && amt !== null && left < amt - 0.005 ? `${fmt$(left)} left of ${fmt$(amt)}` : fmt$(x.amount);
-  return `${shortDate(x.date)} · ${what}${x.label ? ` · ${x.label}` : x.source === "page" ? " · logged here" : ""}`;
+  return `${shortDate(x.date)} · ${what}${x.label ? ` · ${x.label}` : x.source === "page" ? " · logged here" : x.source === "ynab" ? " · seen in YNAB" : ""}`;
 }
 function workpayMoneyAsked(i) { return !((placeInfo(i.payer) || {}).no_money); }
 function workpayAnswer(i) {
