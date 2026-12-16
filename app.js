@@ -6182,14 +6182,15 @@ function renderWorkTab() {
   }
   const part = workPart();
   const holder = h("div", { class: "page" });
+  const tools = h("span", { class: "paytools" });
   const draw = v => {
-    clear(holder);
-    const body = v === "earnings" ? workEarnings() : workShifts();
+    clear(holder); clear(tools);
+    const body = v === "earnings" ? workEarnings() : workShifts(tools);
     if (motionOK()) body.classList.add("fadein");
     holder.append(body);
   };
   const seg = segControl([["shifts", "Shifts"], ["earnings", "Earnings"]], part, v => { save("workpart", v); if (!ASIDE) payListReset(); closePop(); draw(v); }, "Which part of Work", "partseg");
-  p.append(seg, holder);
+  p.append(h("div", { class: "partbar" }, seg, tools), holder);
   draw(part);
   swipeAlong(seg, holder, () => tabStep(-1), () => tabStep(1));
   return p;
@@ -6358,7 +6359,7 @@ function pullRevealsFilters() {
   if (b) b.setAttribute("aria-expanded", "true");
   return true;
 }
-function workShifts() {
+function workShifts(tools) {
   const wp = workPay(), out = h("div", { class: "page payshifts" });
   const units = (wp.units || []).slice();
   const known = new Set(units.map(u => u.entry_id).filter(Boolean));
@@ -6380,7 +6381,7 @@ function workShifts() {
   if (v !== "needs" && !filters.some(f => f[0] === v)) v = "all";
   const match = u => v === "all" ? true : v === "needs" ? PAY_NEEDS.has(st.get(u)) : v === "nopatients" ? nopat.includes(u)
     : filters.find(f => f[0] === v)[2](st.get(u));
-  const redraw = () => { const n = workShifts(); out.replaceWith(n); };
+  const redraw = () => { const n = workShifts(tools); out.replaceWith(n); };
   const pick = k => { SHIFTS_FILTER = k; PAY_CAL_DAY = ""; redraw(); };
 
   const deps = loose.filter(i => i.kind === "payment").length, other = loose.length - deps;
@@ -6388,13 +6389,15 @@ function workShifts() {
                 other ? (other === 1 ? "an OHIP payment" : plural(other, "OHIP payment")) : ""].filter(Boolean);
   const total = needU.length + loose.length;
   const need = total || v === "needs" ? h("button", { class: "payneed" + (v === "needs" ? " on" : ""), type: "button", onclick: () => pick(v === "needs" ? "all" : "needs") },
-    v === "needs" ? "Done" : `${said.length > 1 ? said.slice(0, -1).join(", ") + " and " + said[said.length - 1] : said[0]} ${total === 1 ? "needs" : "need"} you`) : h("span", {});
+    v === "needs" ? "Done" : `${said.length > 1 ? said.slice(0, -1).join(", ") + " and " + said[said.length - 1] : said[0]} ${total === 1 ? "needs" : "need"} you`) : null;
   const open = PAY_FILTERS_OPEN || !["all", "needs"].includes(v);
-  out.append(h("div", { class: "paybar" }, need, h("span", { class: "paytools" },
+  const buttons = [
     h("button", { class: "icon-btn payfilt", type: "button", "aria-label": "Filter the shifts", "aria-expanded": String(open),
                   onclick: () => { PAY_FILTERS_OPEN = !open; if (open && !["all", "needs"].includes(v)) SHIFTS_FILTER = "all"; redraw(); } }, icon("filter")),
     h("button", { class: "icon-btn paycalb", type: "button", "aria-label": PAY_CAL ? "Show the list" : "Show the calendar",
-                  onclick: () => { PAY_CAL = !PAY_CAL; redraw(); } }, icon(PAY_CAL ? "listv" : "today")))));
+                  onclick: () => { PAY_CAL = !PAY_CAL; redraw(); } }, icon(PAY_CAL ? "listv" : "today"))];
+  if (tools) { clear(tools); tools.append(...buttons); }
+  if (need || !tools) out.append(h("div", { class: "paybar" }, need || h("span", {}), tools ? null : h("span", { class: "paytools" }, ...buttons)));
   const row = h("div", { class: "chips payfilters" + (open ? "" : " shut"), role: "radiogroup", "aria-label": "Which shifts" });
   for (const [k, label, f] of filters) {
     const mk = k === "differs" ? (units.some(u => st.get(u) === "less") ? "less" : units.some(u => st.get(u) === "ask") ? "ask" : "more") : k === "late" ? "late" : k === "notpaid" ? "wait" : k === "part" ? "part" : k === "paid" ? "paid" : null;
