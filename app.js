@@ -6183,8 +6183,11 @@ function renderWorkTab() {
   const part = workPart();
   const holder = h("div", { class: "page" });
   const tools = h("span", { class: "paytools" });
+  const toShifts = open => { seg.querySelector('[role="radio"]').click(); open(); draw("shifts"); };
   const draw = v => {
     clear(holder); clear(tools);
+    if (v === "earnings") tools.append(...payToolButtons(false, false, () => toShifts(() => { PAY_FILTERS_OPEN = true; }),
+                                                          () => toShifts(() => { PAY_CAL = true; })));
     const body = v === "earnings" ? workEarnings() : workShifts(tools);
     if (motionOK()) body.classList.add("fadein");
     holder.append(body);
@@ -6359,6 +6362,10 @@ function pullRevealsFilters() {
   if (b) b.setAttribute("aria-expanded", "true");
   return true;
 }
+function payToolButtons(open, cal, onFilter, onCal) {
+  return [h("button", { class: "icon-btn payfilt", type: "button", "aria-label": "Filter the shifts", "aria-expanded": String(open), onclick: onFilter }, icon("filter")),
+          h("button", { class: "icon-btn paycalb", type: "button", "aria-label": cal ? "Show the list" : "Show the calendar", onclick: onCal }, icon(cal ? "listv" : "today"))];
+}
 function workShifts(tools) {
   const wp = workPay(), out = h("div", { class: "page payshifts" });
   const units = (wp.units || []).slice();
@@ -6391,11 +6398,9 @@ function workShifts(tools) {
   const need = total || v === "needs" ? h("button", { class: "payneed" + (v === "needs" ? " on" : ""), type: "button", onclick: () => pick(v === "needs" ? "all" : "needs") },
     v === "needs" ? "Done" : `${said.length > 1 ? said.slice(0, -1).join(", ") + " and " + said[said.length - 1] : said[0]} ${total === 1 ? "needs" : "need"} you`) : null;
   const open = PAY_FILTERS_OPEN || !["all", "needs"].includes(v);
-  const buttons = [
-    h("button", { class: "icon-btn payfilt", type: "button", "aria-label": "Filter the shifts", "aria-expanded": String(open),
-                  onclick: () => { PAY_FILTERS_OPEN = !open; if (open && !["all", "needs"].includes(v)) SHIFTS_FILTER = "all"; redraw(); } }, icon("filter")),
-    h("button", { class: "icon-btn paycalb", type: "button", "aria-label": PAY_CAL ? "Show the list" : "Show the calendar",
-                  onclick: () => { PAY_CAL = !PAY_CAL; redraw(); } }, icon(PAY_CAL ? "listv" : "today"))];
+  const buttons = payToolButtons(open, PAY_CAL,
+    () => { PAY_FILTERS_OPEN = !open; if (open && !["all", "needs"].includes(v)) SHIFTS_FILTER = "all"; redraw(); },
+    () => { PAY_CAL = !PAY_CAL; redraw(); });
   if (tools) { clear(tools); tools.append(...buttons); }
   if (need || !tools) out.append(h("div", { class: "paybar" }, need || h("span", {}), tools ? null : h("span", { class: "paytools" }, ...buttons)));
   const row = h("div", { class: "chips payfilters" + (open ? "" : " shut"), role: "radiogroup", "aria-label": "Which shifts" });
