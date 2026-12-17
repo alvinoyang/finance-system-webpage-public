@@ -1785,12 +1785,12 @@ function startForm(kind, prefill, from) {
 const draftKeyOf = (kind, corrects, question) => corrects ? "fix:" + corrects : kind === "answer" && question ? "answer:" + question : kind;
 function startCorrect(e, from) {
   const d = load("drafts", {})[draftKeyOf(e.kind, e.id)];
-  openView({ type: "form", kind: e.kind, corrects: e.id, prefill: d || e.fields || {}, original: e.fields || {}, restored: !!d, label: e.summary, from: from || "add" });
+  openView({ type: "form", kind: e.kind, corrects: e.id, prefill: d || e.fields || {}, original: e.fields || {}, restored: !!d, label: entryTitle(e), from: from || "add" });
 }
 let DRAFT_NOW = null;
 function saveDraftNow() { if (DRAFT_NOW) { const f = DRAFT_NOW; DRAFT_NOW = null; f(); } }
 function withdraw(e) {
-  sheet("Delete this entry?", prettyDates(e.summary || summaryOf(e)) + ". It comes out of your books; the record keeps a copy, marked as deleted.",
+  sheet("Delete this entry?", entryTitle(e) + ". It comes out of your books; the record keeps a copy, marked as deleted.",
     [{ label: "Delete it", kind: "danger", run: () => { submit("withdraw", {}, e.id); render(); } }]);
 }
 
@@ -1834,6 +1834,29 @@ function renderAdd() {
   return p;
 }
 
+const RECENT_FILED = 3;
+let RECENT_ALL = false;
+function recentWords(r) {
+  const f = r.fields || {}, t = r.kind === "shift" && !/kept on the Mac/.test(r.summary || "") ? entryShiftTitle(f) : "";
+  if (t && f.date && /^\d{4}-\d\d-\d\d$/.test(f.date)) return [t, dayName(f.date, { weekday: "short", month: "short", day: "numeric" })];
+  return [prettyDates(r.summary), ""];
+}
+function entryShiftTitle(f) {
+  const payer = placeOfShift(f);
+  if (!payer || !placeInfo(payer)) return "";
+  const u = { payer, site: f.site || "", type: f.type || "", description: f.description || "", done: { shift_start: f.shift_start || "" } };
+  const ap = apartOfFields(f);
+  if (ap && !isSession(Object.assign({}, u, { type: u.type || ap.type || "" }))) return shiftTitle(f);
+  if (payer === "mgh" && !isSession(u)) {
+    const t = (f.shift_start || "").replace(/^(\d\d):?(\d\d)$/, (_, hh, mm) => `${hh}:${mm}`) || ((String(f.description || "").match(/^(\d\d)(\d\d)\b/) || []).slice(1).join(":"));
+    return t ? `MGH · ${t}` : "MGH";
+  }
+  return payTitle(u);
+}
+function entryTitle(e) {
+  const f = (e && e.fields) || {}, t = e && e.kind === "shift" && !/kept on the Mac/.test(e.summary || "") ? entryShiftTitle(f) : "";
+  return t && f.date ? `${t}, ${shortDate(f.date)}` : prettyDates((e && e.summary) || summaryOf(e));
+}
 function recentSection() {
   const s = h("section", { class: "section" }, h("h2", { text: "Recent" }));
   const ul = h("div", { class: "list glass" });
@@ -1853,12 +1876,19 @@ function recentSection() {
     ul.append(row(summaryOf(x.entry), "Sent " + ago(x.sent_at), "Waiting for MacBook", "blue"));
   }
   const LABEL = { current: ["Filed", "green"], held: ["Held", "red"], superseded: ["Corrected", ""], withdrawn: ["Deleted", ""], duplicate: ["Duplicate", ""] };
-  for (const r of collected.slice(0, 15)) {
-    if (seen.has(r.id)) continue;
+  const shown = collected.slice(0, 15).filter(r => !seen.has(r.id) && r.status !== "superseded");
+  let filed = 0, hidden = 0;
+  for (const r of shown) {
+    const lead = r.status === "held" || (r.status === "current" && r.kind !== "withdraw" && filed++ < RECENT_FILED);
+    if (!lead && !RECENT_ALL) { hidden++; continue; }
     const [lab, col] = LABEL[r.status] || [r.status, ""];
     const canAct = (r.status === "current" || r.status === "held") && r.kind !== "withdraw";
-    ul.append(row(prettyDates(r.summary), r.received_at ? "Received " + ago(r.received_at) : "", lab, col, canAct ? () => entryActions(r) : null));
+    const [title, when] = recentWords(r);
+    ul.append(row(title, [when, r.received_at ? (when ? "received " : "Received ") + ago(r.received_at) : ""].filter(Boolean).join(" · "),
+                  lab, col, canAct ? () => entryActions(r) : null));
   }
+  if (hidden) ul.append(h("button", { class: "row recent more", type: "button", "aria-expanded": "false", onclick: () => { RECENT_ALL = true; const n = recentSection(); s.replaceWith(n); } },
+    h("span", { class: "main" }, h("span", { class: "title link", text: `Show ${hidden} more` })), icon("chevD")));
   if (ul.firstChild) s.append(ul);
   s.append(h("p", { class: "foot", text: (ul.firstChild ? "" : "Nothing sent yet. ") + `The MacBook files what you send ${roundWords()}.` }));
   return s;
@@ -1868,13 +1898,13 @@ function entryActions(r) {
   const acts = [];
   if (r.fields) acts.push({ label: "Correct it", kind: "tinted", run: () => startCorrect(r) });
   acts.push({ label: "Delete it", kind: "danger", run: () => withdraw(r) });
-  sheet(prettyDates(r.summary), "A correction replaces it. Deleting takes it out of your books. The record keeps a copy of both, marked.", acts);
+  sheet(entryTitle(r), "A correction replaces it. Deleting takes it out of your books. The record keeps a copy of both, marked.", acts);
 }
 
 function summaryOf(e) {
   const f = e.fields || {};
   switch (e.kind) {
-    case "shift": return `${shiftTitle(f)}, ${shortDate(f.date)}`;
+    case "shift": return `${entryShiftTitle(f) || shiftTitle(f)}, ${shortDate(f.date)}`;
     case "expense": return `${f.what || "Paid it myself"} · ${fmt$(f.amount)}`;
     case "bankvisit": return `Monthly banking ${shortDate(f.date)}`;
     case "income": return `Income ${fmt$(f.amount)}`;
@@ -3846,6 +3876,8 @@ function salaryCard(sal, S) {
     + (basisOf(sal.rrsp_target_basis) === "estimate" ? ` An estimate: it takes this year's employment expenses to be last year's.` : "")];
   let note = null;
   if (paid >= target - 0.5) note = ["ok", `Fills ${nextYr}'s RRSP room`];
+  else if (expected !== null && short > 0.5 && left > 0)
+    note = ["short", `${fmtWhole$(Math.ceil(short / left))} more ${left > 1 ? "a month" : "in " + span} fills ${nextYr}'s RRSP room`];
   else if (expected !== null && short > 0.5) note = ["short", `${fmtWhole$(Math.round(short))} short of filling ${nextYr}'s RRSP room`];
   else if (expected !== null) note = ["ok", `On track to fill ${nextYr}'s RRSP room`];
   else note = ["", `The salary that fills ${nextYr}'s RRSP room`];
@@ -3853,7 +3885,7 @@ function salaryCard(sal, S) {
     .filter(Boolean);
   const noteBasis = noteParts.length ? weakestLabel(noteParts, "estimate") : null;
   const noteEl = h("div", { class: "salnote" + (note[0] ? " " + note[0] : "") }, h("span", { text: note[1] }),
-    basisDot(noteBasis || "estimate", [why[1],expected !== null ? `The payroll plan pays ${fmtWhole$(Math.round(expected))} this year${short > 0.5 ? "" : expected - target > 0.5 ? `, ${fmtWhole$(Math.round(expected - target))} more than ${nextYr}'s RRSP room needs` : ""}.` : "",
+    basisDot(noteBasis || "estimate", [why[1],expected !== null ? `The payroll plan pays ${fmtWhole$(Math.round(expected))} this year${short > 0.5 ? `, ${fmtWhole$(Math.round(short))} short of filling ${nextYr}'s RRSP room` : expected - target > 0.5 ? `, ${fmtWhole$(Math.round(expected - target))} more than ${nextYr}'s RRSP room needs` : ""}.` : "",
       short > 0.5 && sal.monthly_needed && span ? `Pay ${fmtWhole$(Number(sal.monthly_needed))}${left > 1 ? " a month" : ""} for ${span}${money(sal.monthly) > 0 ? `, ${fmtWhole$(Number(sal.monthly_needed) - Math.round(money(sal.monthly)))} more than now,` : ","} and ${nextYr}'s RRSP room${room}.` : "",
       why[2]]));
   const D = (SNAP && SNAP.dividends) || {}, dp = D.paid || {};
@@ -4083,10 +4115,15 @@ function summaryCards() {
     return out;
   }
   const needs = b.needs || [];
-  out.append(h("div", { class: "card glass leadline" + (needs.length ? " act" : "") },
-    h("p", { text: needs.length ? (needs.length === 1 ? `${needs[0]} needs you.` : `${needs.length} cards need you.`)
-                                : "Every card is on course. Nothing needs you today." }),
-    h("p", { class: "small muted", text: "Churning means opening a card for the points it pays for joining, spending enough to earn them, and closing it before the next yearly fee. These three dates are what this page watches." })));
+  const named = needs.length === 1 ? cards.filter(c => c.name === needs[0]) : [];
+  const one = named.length === 1 ? named[0] : null;      // two cards of one name (closed and opened again): words only
+  const lead = h("div", { class: "card glass leadline" + (needs.length ? " act" : "") },
+    h("p", { class: one ? "lead-go" : "" }, needs.length ? (needs.length === 1 ? `${needs[0]} needs you.` : `${needs.length} cards need you.`)
+                                : "Every card is on course. Nothing needs you today.",
+      one ? h("span", { class: "chev-go", "aria-hidden": "true" }, icon("chevR")) : null),
+    h("p", { class: "small muted", text: "Churning means opening a card for the points it pays for joining, spending enough to earn them, and closing it before the next yearly fee. These three dates are what this page watches." }));
+  if (one) tapArea(lead.querySelector("p"), `Open ${one.name}`, () => openView({ type: "card", card: one.id, title: one.name }));
+  out.append(lead);
 
   const open = cards.filter(c => c.open), shut = cards.filter(c => !c.open);
   const cardRow = c => {
@@ -6220,9 +6257,17 @@ function workEarnings() {
       if (money(t.overdue) > 0) rest.push(`${fmtWhole$(Math.round(money(t.overdue)))} overdue`);
       if (Number(t.problems)) rest.push(`${t.problems} to explain`);
       if (x.payer === "Not named in the tab") rest.splice(0, 1, "a line your tab marks “?”");
-      ul.append(h("div", { class: "row amtrow" }, h("span", { class: "main" }, h("span", { class: "title", text: x.payer }),
+      const mine_ = answeredHere();
+      const act = (money(t.overdue) > 0 || Number(t.problems) > 0) && !!t.payer
+        && ((wp.units || []).some(u => u.payer === t.payer && PAY_NEEDS.has(unitPay(u)))
+            || (wp.issues || []).some(i => i.kind !== "receivable" && i.payer === t.payer && !mine_.has(i.id)));
+      const kids = [h("span", { class: "main" }, h("span", { class: "title", text: x.payer }),
         h("span", { class: "meta" + (money(t.overdue) > 0 ? " overdue" : ""), text: rest.join(" · ") })),
-        h("span", { class: "amt", text: fmtWhole$(Math.round(money(x.amount))) })));
+        h("span", { class: "amt", text: fmtWhole$(Math.round(money(x.amount))) })];
+      ul.append(act ? h("button", { class: "row amtrow", type: "button", "aria-label": `${x.payer}: ${rest.join(", ")}. Open the shifts that need you`,
+                                    onclick: () => { save("workpart", "shifts"); payListReset(); SHIFTS_FILTER = "needs"; ENTER = ""; render(true); window.scrollTo(0, 0); } },
+                        ...kids, icon("chevR"))
+                    : h("div", { class: "row amtrow" }, ...kids));
     }
     out.append(hero, h("section", { class: "section" }, h("h2", { text: "By who paid" }), ul,
       h("p", { class: "foot", text: `Every deposit from February ${wy}${yr.so_far ? ` to ${keyLabel(yr.through, true)}` : ` to January ${Number(wy) + 1}`}, by the first payer its line in your tab names.` })));
@@ -6332,7 +6377,7 @@ function payTitle(u) {
 }
 function payRow(u, k) {
   const words = u.local ? (u.local === "unsent" ? "Not sent yet" : "Sent; the MacBook files it next")
-    : PAY_NEEDS.has(k) || k === "part" ? unitPayWords(u, k) : "";
+    : PAY_NEEDS.has(k) || k === "part" ? unitPayWords(u, k) : k === "wait" && !quietWait(u) ? unitPayLine(u, k)[1] : "";
   const tone = u.local ? "" : k === "more" ? "gn" : PAY_NEEDS.has(k) ? "rd" : "";
   const when = /stipend/.test(u.type) ? dayName(u.date, { month: "long" }) : dayName(u.date, words ? { month: "short", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
   return h("button", { class: "row payrow", type: "button", onclick: () => u.local
@@ -6350,7 +6395,17 @@ const PAY_NONE = { late: "Nothing is late.", differs: "Nothing was paid otherwis
   part: "No shift is partly paid.", paid: "No shift is paid yet.", needs: "Nothing needs you.", nopatients: "Every shift has its patients." };
 let PAY_FILTERS_OPEN = false, PAY_CAL = false, PAY_CAL_MONTH = "", PAY_CAL_DAY = "";
 const PAY_OPEN_MONTHS = new Set();
-function payListReset() { if (ASIDE) return; SHIFTS_FILTER = "all"; PAY_FILTERS_OPEN = false; PAY_CAL = false; PAY_CAL_MONTH = ""; PAY_CAL_DAY = ""; PAY_OPEN_MONTHS.clear(); }
+const PAY_OPEN_WAITS = new Set(), PAY_OPEN_PAID = new Set();
+function bankNotYet(u) {
+  const today = todayISO();
+  const past = (u.parts || []).filter(x => partPay(x, u) !== "none" && x.expected_by && x.expected_by < today);
+  return past.length > 0 && past.every(x => String(x.status || "") === "waiting (bank statement not filed)");
+}
+function quietWait(u) {
+  const today = todayISO();
+  return (u.parts || []).every(x => partPay(x, u) === "none" || (String(x.status || "") !== "overdue" && !(x.expected_by && x.expected_by < today)));
+}
+function payListReset() { if (ASIDE) return; SHIFTS_FILTER = "all"; PAY_FILTERS_OPEN = false; PAY_CAL = false; PAY_CAL_MONTH = ""; PAY_CAL_DAY = ""; PAY_OPEN_MONTHS.clear(); PAY_OPEN_WAITS.clear(); PAY_OPEN_PAID.clear(); RECENT_ALL = false; }
 function pullRevealsFilters() {
   if (TAB !== "work" || VIEW || workPart() !== "shifts" || PAY_FILTERS_OPEN) return false;
   const row = document.querySelector("#main .payfilters");
@@ -6435,12 +6490,26 @@ function workShifts(tools) {
     for (const { m, us } of months) {
       const ul = h("div", { class: "list glass" });
       out.append(h("section", { class: "section shmonth" }, h("div", { class: "shmonth-h" }, h("h2", { text: m ? keyLabel(m, true) : "No date" })), ul));
-      const done = v === "all" && !PAY_OPEN_MONTHS.has(m) ? us.filter(u => ["paid", "closed"].includes(st.get(u))) : [];
-      for (const u of us) if (!done.includes(u)) ul.append(payRow(u, st.get(u)));
+      const shut = v === "all" && !PAY_OPEN_MONTHS.has(m);
+      const done = shut && !PAY_OPEN_PAID.has(m) ? us.filter(u => ["paid", "closed"].includes(st.get(u))) : [];
+      const nopatM = shut ? new Set(unitsWithoutPatients(us)) : new Set();
+      let waits = shut && !PAY_OPEN_WAITS.has(m) ? us.filter(u => st.get(u) === "wait" && !nopatM.has(u) && quietWait(u)) : [];
+      if (waits.length < 2) waits = [];
+      let unseen = shut && !PAY_OPEN_WAITS.has(m) ? us.filter(u => st.get(u) === "wait" && !nopatM.has(u) && !quietWait(u) && bankNotYet(u)) : [];
+      if (unseen.length < 2) unseen = [];
+      for (const u of us) if (!done.includes(u) && !waits.includes(u) && !unseen.includes(u)) ul.append(payRow(u, st.get(u)));
+      const waitFold = (list, words) => ul.append(h("button", { class: "row payrow payfold", type: "button", "aria-expanded": "false", onclick: () => { PAY_OPEN_WAITS.add(m); redraw(); } },
+        payMark("wait", ""), h("span", { class: "main" }, h("span", { class: "title", text: list.length === us.length ? `All waiting · ${foldWhat(list)}` : `${capFirst(foldWhat(list))}, waiting` }),
+          h("span", { class: "meta", text: words })),
+        icon("chevD")));
+      if (unseen.length) {
+        const due = unseen.flatMap(u => (u.parts || []).map(x => x.expected_by)).filter(d => d && d < todayISO()).sort()[0];
+        waitFold(unseen, `Due ${due ? "from " + monthDay(due) : "already"}${wp.reach ? ` · the bank shows only to ${monthDay(wp.reach)}` : " · the bank statement is not filed yet"}`);
+      }
+      if (waits.length) waitFold(waits, "None late");
       if (done.length) {
-        const stip = done.filter(u => /stipend/.test(u.type || "")), work = done.filter(u => !/stipend/.test(u.type || ""));
-        const what = [work.length ? workedWords(work).replace(/ · /g, ", ") : "", stip.length ? (stip.length === 1 ? "the stipend" : plural(stip.length, "stipend")) : ""].filter(Boolean).join(" and ");
-        ul.append(h("button", { class: "row payrow payfold", type: "button", "aria-expanded": "false", onclick: () => { PAY_OPEN_MONTHS.add(m); redraw(); } },
+        const what = foldWhat(done);
+        ul.append(h("button", { class: "row payrow payfold", type: "button", "aria-expanded": "false", onclick: () => { PAY_OPEN_PAID.add(m); redraw(); } },
           payMark("paid", ""), h("span", { class: "main" }, h("span", { class: "title", text: done.length === us.length ? `All paid · ${what}` : `${capFirst(what)}, all paid` })),
           icon("chevD")));
       }
@@ -6452,6 +6521,10 @@ function workShifts(tools) {
     + (differs && wp.margin_set === false ? "The margin for small differences is not set on the MacBook (or cannot be read), so every difference is shown. " : "")
     + `Shifts from ${prettyDates(wp.since)}; earlier ones were settled by hand. Pull down for the filters.` }));
   return out;
+}
+function foldWhat(us) {
+  const stip = us.filter(u => /stipend/.test(u.type || "")), work = us.filter(u => !/stipend/.test(u.type || ""));
+  return [work.length ? workedWords(work).replace(/ · /g, ", ") : "", stip.length ? (stip.length === 1 ? "the stipend" : plural(stip.length, "stipend")) : ""].filter(Boolean).join(" and ");
 }
 function payCalendar(units, st, match, redraw) {
   const days = {};
