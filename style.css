@@ -943,6 +943,15 @@ details.billing > .fields > .foot { padding: 0; }
 .payrow .gn, .paystate .gn { color: var(--green); }
 .payrow.payfold .title { font-weight: 500; color: var(--ink-2); }
 .payrow.payfold > svg:last-child { width: 16px; height: 16px; color: var(--ink-3); }
+.row.payrow { grid-template-columns: auto minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; }
+.payrow .tline { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.payrow .tline > .title { flex: 1 1 auto; min-width: 0; }
+.payrow .mline { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.payrow .mline > .meta { flex: 1 1 auto; min-width: 0; }
+.payrow .mline > svg { width: 14px; height: 14px; flex: none; color: var(--ink-3); }
+.row.payrow .due { flex: none; margin-left: auto; font-size: 15px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row.payrow .due.rd { color: var(--red); }
+@media (max-width: 374px) { .row.payrow .due { font-size: 14px; } .row.payrow { gap: 10px; } }
 .paybar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 2px; min-height: 44px; }
 .payneed { color: var(--red); font-weight: 600; font-size: .95rem; text-align: left; padding: 8px 2px; min-height: 44px; }
 .payneed.on { color: var(--accent); }
