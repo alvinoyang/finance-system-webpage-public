@@ -253,9 +253,10 @@ body.in-form main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .leadline { padding: 16px 18px; display: grid; gap: 6px; }
 .leadline > p { margin: 0; font-size: 1.05rem; font-weight: 600; }
 .leadline > p.small { font-weight: 400; font-size: .82rem; color: var(--ink-2); }
-.leadline.act > p:first-child { color: #9F1409; }
-@media (prefers-color-scheme: dark) { .leadline.act > p:first-child { color: var(--red); } }
-:root[data-theme="dark"] .leadline.act > p:first-child { color: var(--red); }
+.leadline > p.lead-go { display: flex; align-items: center; gap: 8px; }
+.leadline.act > p:first-of-type { color: #9F1409; }
+@media (prefers-color-scheme: dark) { .leadline.act > p:first-of-type { color: var(--red); } }
+:root[data-theme="dark"] .leadline.act > p:first-of-type { color: var(--red); }
 
 .figs { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--gap-card); row-gap: 6px; align-items: stretch; }
 .figs > .fig { grid-row: span 4; grid-template-rows: subgrid; margin-bottom: 6px; }
