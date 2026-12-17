@@ -6331,13 +6331,13 @@ function partsNamed(xs) {
   const ns = [...new Set(xs.map(x => String(x.part_name || PART_WORDS[x.part] || x.part || "").replace(/^[A-Z](?![A-Z])/, c => c.toLowerCase())).filter(Boolean))];
   return capFirst(ns.length > 1 ? `${ns.slice(0, -1).join(", ")} and ${ns[ns.length - 1]}` : ns[0] || "");
 }
-function unitPayWords(u, k) {
+function unitPayWords(u, k, inRow) {
   const ps = (u.parts || []).filter(x => partPay(x, u) !== "none"), mgh = u.payer === "mgh";
   const late = ps.filter(x => partPay(x, u) === "late");
   const lateW = () => {
     if (!late.length) return "";
     const due = late.map(x => x.expected_by).filter(Boolean).sort()[0], amt = late.reduce((a, x) => a + (money(x.expected) || 0), 0);
-    return `${partsNamed(late)}${!mgh && amt ? ` ${fmtWhole$(amt)}` : ""} late${due ? ` since ${monthDay(due)}` : ""}`;
+    return `${partsNamed(late)}${!mgh && amt ? ` ${fmtWhole$(amt)}` : ""} late${due && !inRow ? ` since ${monthDay(due)}` : ""}`;
   };
   if (k === "less" || k === "more") {
     const d = ps.filter(x => partPay(x, u) === k).reduce((a, x) => a + Math.abs((money(x.paid) || 0) - (money(x.expected) || 0)), 0);
@@ -6359,9 +6359,9 @@ function unitPayLine(u, k) {
     const d = within.reduce((a, x) => a + (money(x.paid) || 0) - (money(x.expected) || 0), 0);
     return ["Paid", within.length && !mgh && Math.abs(d) >= 0.005 ? `${fmt$(Math.abs(d))} ${d < 0 ? "less" : "more"} than billed, within the margin for small differences` : ""];
   }
-  if (k === "part") return [!mgh && m.known ? `Partly paid · ${fmt$(m.paid)} of ${fmt$(m.known)}` : "Partly paid", unitPayWords(u, k)];
+  if (k === "part") return [!mgh && m.known ? `Partly paid · ${fmt$(m.paid)} of ${fmt$(m.known)}` : "Partly paid", unitPayWords(u, k) + (nextDue(u) ? ` · next due ${monthDay(nextDue(u))}` : "")];
   if (k === "wait") {
-    const due = ps.map(x => x.expected_by).filter(Boolean).sort()[0];
+    const due = nextDue(u);
     const unfiled = ps.some(x => x.status === "waiting (bank statement not filed)");
     return [PAY_WORDS.wait, due ? `Due ${monthDay(due)}${unfiled && wp.reach ? ` · the bank shows only to ${monthDay(wp.reach)}` : ""}` : ""];
   }
@@ -6369,6 +6369,23 @@ function unitPayLine(u, k) {
     : mgh ? "MGH's figures are kept on the MacBook, so every difference is shown" : "past the margin for small differences";
   return [PAY_WORDS[k], unitPayWords(u, k) + (k === "less" || k === "more" ? ` · ${past}` : "")];
 }
+function nextDue(u) {
+  return (u.parts || []).filter(x => ["wait", "late", "some"].includes(partPay(x, u)) && x.expected_by).map(x => x.expected_by).sort()[0] || "";
+}
+function dueWords(iso) { const n = daysFrom(iso); if (n === 0) return "Today"; if (n === 1) return "Tomorrow"; if (n === -1) return "Yesterday";
+  return dayName(iso, Math.abs(n) <= 183 ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" }); }
+function pastWords(u) { const wp = workPay(), today = todayISO();
+  const past = (u.parts || []).filter(x => ["wait", "some"].includes(partPay(x, u)) && x.expected_by && x.expected_by < today);
+  if ((u.parts || []).some(x => String(x.status || "") === "overdue" && answeredKeys().has(x.key))) return "your answer is on its way to the MacBook";
+  if (past.length && past.every(x => partPay(x, u) === "some")) return "partly paid, by your answer";
+  if (bankNotYet(u)) return wp.reach ? `bank shows only to ${monthDay(wp.reach)}` : "bank statement not filed yet";
+  return `not checked since ${monthDay(wp.as_of || "")}`; }
+function dueCell(us) {
+  const lateDays = us.flatMap(u => (u.parts || []).filter(x => partPay(x, u) === "late" && x.expected_by).map(x => x.expected_by)).sort();
+  const d = lateDays[0] || us.map(nextDue).filter(Boolean).sort()[0]; if (!d) return null;
+  const late = lateDays.length > 0;
+  return h("span", { class: "due" + (late ? " rd" : "") }, h("span", { class: "sr", text: late ? "Late since " : d < todayISO() ? "Was due " : "Next payment due " }), dueWords(d)); }
+
 function payTitle(u) {
   if (u.nights && u.nights.length > 1) return `${unitHead(u)} · ${u.nights.length} nights`;
   let what = /stipend|bochner/.test(u.type + u.payer) ? "" : unitWhat(u).replace(/^(\d\d)(\d\d)$/, "$1:$2");
@@ -6377,14 +6394,15 @@ function payTitle(u) {
 }
 function payRow(u, k) {
   const words = u.local ? (u.local === "unsent" ? "Not sent yet" : "Sent; the MacBook files it next")
-    : PAY_NEEDS.has(k) || k === "part" ? unitPayWords(u, k) : k === "wait" && !quietWait(u) ? unitPayLine(u, k)[1] : "";
+    : k === "part" && nextDue(u) && nextDue(u) < todayISO() ? `${unitPayWords(u, k, true)} · ${pastWords(u)}`
+    : PAY_NEEDS.has(k) || k === "part" ? unitPayWords(u, k, true) : k === "wait" && !quietWait(u) ? capFirst(pastWords(u)) : "";
   const tone = u.local ? "" : k === "more" ? "gn" : PAY_NEEDS.has(k) ? "rd" : "";
   const when = /stipend/.test(u.type) ? dayName(u.date, { month: "long" }) : dayName(u.date, words ? { month: "short", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
   return h("button", { class: "row payrow", type: "button", onclick: () => u.local
       ? openView({ type: "form", kind: "shift", corrects: u.id, prefill: (allShifts().find(x => x.id === u.id) || {}).fields || {}, details: true, label: unitTitle(u) })
       : openView({ type: "workunit", id: u.id, title: unitTitle(u) }) },
     payMark(k, words ? `${PAY_WORDS[k]}: ${words}` : PAY_WORDS[k]),
-    h("span", { class: "main" }, h("span", { class: "title clamp", text: payTitle(u) }),
+    h("span", { class: "main" }, h("span", { class: "tline" }, h("span", { class: "title clamp", text: payTitle(u) }), u.local ? null : dueCell([u])),
       h("span", { class: "meta" }, when, words ? " · " : "", words ? h("span", { class: tone, text: words }) : null,
         (u.done || {}).note ? h("span", { class: "shnote", "aria-label": "has a note" }, icon("bubble")) : null)));
 }
@@ -6493,20 +6511,26 @@ function workShifts(tools) {
       const shut = v === "all" && !PAY_OPEN_MONTHS.has(m);
       const done = shut && !PAY_OPEN_PAID.has(m) ? us.filter(u => ["paid", "closed"].includes(st.get(u))) : [];
       const nopatM = shut ? new Set(unitsWithoutPatients(us)) : new Set();
-      let waits = shut && !PAY_OPEN_WAITS.has(m) ? us.filter(u => st.get(u) === "wait" && !nopatM.has(u) && quietWait(u)) : [];
-      if (waits.length < 2) waits = [];
-      let unseen = shut && !PAY_OPEN_WAITS.has(m) ? us.filter(u => st.get(u) === "wait" && !nopatM.has(u) && !quietWait(u) && bankNotYet(u)) : [];
-      if (unseen.length < 2) unseen = [];
-      for (const u of us) if (!done.includes(u) && !waits.includes(u) && !unseen.includes(u)) ul.append(payRow(u, st.get(u)));
-      const waitFold = (list, words) => ul.append(h("button", { class: "row payrow payfold", type: "button", "aria-expanded": "false", onclick: () => { PAY_OPEN_WAITS.add(m); redraw(); } },
-        payMark("wait", ""), h("span", { class: "main" }, h("span", { class: "title", text: list.length === us.length ? `All waiting · ${foldWhat(list)}` : `${capFirst(foldWhat(list))}, waiting` }),
-          h("span", { class: "meta", text: words })),
-        icon("chevD")));
-      if (unseen.length) {
-        const due = unseen.flatMap(u => (u.parts || []).map(x => x.expected_by)).filter(d => d && d < todayISO()).sort()[0];
-        waitFold(unseen, `Due ${due ? "from " + monthDay(due) : "already"}${wp.reach ? ` · the bank shows only to ${monthDay(wp.reach)}` : " · the bank statement is not filed yet"}`);
+      const place = u => unitHead(u) + (isSession(u) ? " teaching" : "");
+      const byPlace = list => { const g = new Map(); for (const u of list) g.set(place(u), [...(g.get(place(u)) || []), u]); return [...g.values()].filter(x => x.length > 1); };
+      const waitGroups = shut ? byPlace(us.filter(u => st.get(u) === "wait" && !nopatM.has(u) && quietWait(u) && !PAY_OPEN_WAITS.has(m + "w" + place(u)))) : [];
+      const waits = waitGroups.flat();
+      const pastKey = u => place(u) + "|" + pastWords(u);
+      const byPast = list => { const g = new Map(); for (const u of list) g.set(pastKey(u), [...(g.get(pastKey(u)) || []), u]); return [...g.values()].filter(x => x.length > 1); };
+      const unseenGroups = shut ? byPast(us.filter(u => st.get(u) === "wait" && !nopatM.has(u) && !quietWait(u) && !PAY_OPEN_WAITS.has(m + "b" + pastKey(u)))) : [];
+      const unseen = unseenGroups.flat();
+      const waitFold = (list, words, kind) => h("button", { class: "row payrow payfold", type: "button", "aria-expanded": "false", onclick: () => { PAY_OPEN_WAITS.add(m + kind + (kind === "b" ? pastKey(list[0]) : place(list[0]))); redraw(); } },
+        payMark("wait"), h("span", { class: "main" }, h("span", { class: "tline" }, h("span", { class: "title", text: `${unitHead(list[0])} · ${foldWhat(list)}` }), dueCell(list)),
+          h("span", { class: "mline" }, h("span", { class: "meta", text: words }), icon("chevD"))));
+      const span = list => { const ds = list.flatMap(u => u.nights && u.nights.length ? u.nights : [u.date]).sort(), a = ds[0], b = ds[ds.length - 1];
+        return a === b ? dayName(a, { weekday: "short", month: "short", day: "numeric" }) : a.slice(0, 7) === b.slice(0, 7) ? `${dayName(a, { month: "short", day: "numeric" })} – ${dateOf(b).getDate()}` : `${dayName(a, { month: "short", day: "numeric" })} – ${dayName(b, { month: "short", day: "numeric" })}`; };
+      for (const u of us) {
+        if (done.includes(u)) continue;
+        const g = waitGroups.find(x => x[0] === u), b = unseenGroups.find(x => x[0] === u);
+        if (g) ul.append(waitFold(g, span(g), "w"));
+        else if (b) ul.append(waitFold(b, capFirst(pastWords(b[0])), "b"));
+        else if (!waits.includes(u) && !unseen.includes(u)) ul.append(payRow(u, st.get(u)));
       }
-      if (waits.length) waitFold(waits, "None late");
       if (done.length) {
         const what = foldWhat(done);
         ul.append(h("button", { class: "row payrow payfold", type: "button", "aria-expanded": "false", onclick: () => { PAY_OPEN_PAID.add(m); redraw(); } },
@@ -6517,7 +6541,7 @@ function workShifts(tools) {
     if (!show.length && !(v === "needs" && loose.length)) out.append(h("div", { class: "card glass" }, h("p", { class: "muted", text: PAY_NONE[v] || "None." })));
   }
   const differs = units.some(u => ["less", "more"].includes(st.get(u)));
-  out.append(h("p", { class: "foot", text: `Matched to the bank's deposits to ${prettyDates(wp.reach)} and the Ministry's remittance advices. `
+  out.append(h("p", { class: "foot", text: `The date at the right is when a shift's next payment is due, red once it is late. Matched to the bank's deposits to ${prettyDates(wp.reach)} and the Ministry's remittance advices. `
     + (differs && wp.margin_set === false ? "The margin for small differences is not set on the MacBook (or cannot be read), so every difference is shown. " : "")
     + `Shifts from ${prettyDates(wp.since)}; earlier ones were settled by hand. Pull down for the filters.` }));
   return out;
@@ -6582,7 +6606,7 @@ function renderWorkUnit() {
   const hero = h("div", { class: "fig hero glass shhero" }, h("div", { class: "ftop" }, h("span", { class: "l", text: "Pay" }),
     m.known ? basisDot(verified ? "verified" : "recorded", [verified ? "Every part is on a statement or a remittance advice." : "What you logged, until a statement or remittance advice shows it."]) : null));
   const isMgh = u.payer === "mgh";
-  const mghBy = (u.parts || []).map(x => x.expected_by).filter(Boolean).sort().pop();
+  const mghBy = nextDue(u);
   if (!parts.length) {
     const off = u.parts.some(x => /^written off/.test(x.status));
     hero.append(h("div", { class: "v shnone", text: off ? "Written off" : "Not owed" }),
@@ -6627,7 +6651,7 @@ function renderWorkUnit() {
       : ps === "paid" ? (e || pd ? `Paid${x.paid_date ? " " + shortDate(x.paid_date) : ""}` : isMgh ? "Paid in the month's deposit" : "Paid in the month's deposit; its own figure to come")
       : ps === "prob" ? (PART_STATE_WORDS[x.status] ? `${PART_STATE_WORDS[x.status]}: ${fmt$(e)} billed` + (x.expected_by ? `, expected by ${shortDate(x.expected_by)}` : "")
                         : `Paid${x.paid_date ? " " + shortDate(x.paid_date) : ""}: ${fmt$(Math.abs(e - pd))} ${pd < e ? "less" : "more"} than the ${fmt$(e)} billed`)
-      : ps === "tbc" ? (u.payer === "mgh" ? "Not priced yet: MGH's billing summary sets it" : STATUS_WORDS[x.status] || "Not priced yet")
+      : ps === "tbc" ? (u.payer === "mgh" ? "Not priced yet: MGH's billing summary sets it" : STATUS_WORDS[x.status] || "Not priced yet") + (x.expected_by ? `; expected by ${shortDate(x.expected_by)}` : "")
       : (pd ? `${fmt$(pd)} paid, the rest expected` : "Expected") + (x.expected_by ? ` by ${shortDate(x.expected_by)}` : "")
         + (x.status === "waiting (bank statement not filed)" ? "; the bank statement is not filed yet" : "");
     const note = String(it.note || "").split("; ").filter(t => t && !/^((\d+|…|\.\.\.) WSIB patient|submitted \$?[\d,.…]+,? paid)/i.test(t)).join("; ");
