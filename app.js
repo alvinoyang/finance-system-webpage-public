@@ -3474,7 +3474,9 @@ function ytdWhy(r) {
   return [ch === null || Math.round(ch) === 0 ? "" : `${ch > 0 ? "Up" : "Down"} ${fmtWhole$(Math.round(Math.abs(ch)))} on the same months a year before.`,
           inv && r.share_this_year ? `${r.share_this_year}% of income${r.share_last_year ? `, against ${r.share_last_year}% the same months a year before` : ""}.`
             : inv && r.share_last_year ? `${r.share_last_year}% of income the same months a year before.` : "",
-          r.note && !inv ? r.note.replace(/^./, c => c.toUpperCase()) + "." : "", `${plainSource(r.source)}.`]
+          r.note && !inv ? r.note.replace(/^./, c => c.toUpperCase()) + "." : "",
+          r.months && r.months !== y.months ? `Counted ${r.months}, past the other lines: the deposits YNAB has seen since the last statement count until the statement comes.` : "",
+          `${plainSource(r.source)}.`]
     .concat(parts.map(p => `${p.part.replace(/^./, c => c.toUpperCase())}: ${fmtWhole$(Math.round(money(p.this_year)))} against ${fmtWhole$(Math.round(money(p.last_year)))}.`))
     .filter(Boolean);                                       // the share since the start is What you invest's, one tap away
 }
@@ -3492,7 +3494,8 @@ function ytdCard() {
       : `${ch > 0 ? "▲" : "▼"}\u00a0${pct !== null && Math.abs(pct) >= 0.05 ? Math.abs(pct).toFixed(1) + "%" : fmtWhole$(Math.round(Math.abs(ch)))}`;
     const name = YTD_NAMES[r.measure] || r.measure, amt = fmtWhole$(Math.round(money(r.this_year)));
     const share = r.measure === "invested" && r.share_this_year !== "" && r.share_this_year !== undefined ? `${r.share_this_year}% of income` : "";
-    const meta = (r.last_year === "" ? "" : `${prev}: ${fmtWhole$(Math.round(money(r.last_year)))}`) + (word ? ` · ${word}` : "");
+    const further = r.months && r.months !== y.months ? ` · ${String(r.months).replace(/^February( \d{4})? to /, "to ").replace(/(\d+) (?=[A-Z])/, "$1\u00a0")}` : "";
+    const meta = (r.last_year === "" ? "" : `${prev}: ${fmtWhole$(Math.round(money(r.last_year)))}`) + (word ? ` · ${word}` : "") + further;
     const row = h("div", { class: "row ytdrow" },
       h("span", { class: "main" }, h("span", { class: "title", text: name }), h("span", { class: "meta", text: meta })),
       h("span", { class: "amt" }, amt, share ? h("span", { class: "share", text: share }) : ""), basisDot(r.basis, ytdWhy(r)));
@@ -5004,6 +5007,9 @@ function renderIncome() {
       const rise = ytdRise(I.same_months_this_year || yr.total, I.same_months_last_year, undefined, (whole && done.length ? done.length : yr.months.length) === 1);
       top.append(h("div", { class: "fmeta rise", text: whole && done.length ? `${fromFebruary(done[done.length - 1])}: ${rise.replace(/^./, c => c.toLowerCase())}` : rise }));
     }
+    const S = v === now ? I.seen_in_ynab : null;
+    if (S && money(S.total)) top.append(h("div", { class: "fmeta", text: `Plus ${fmtWhole$(Math.round(money(S.total)))} seen in YNAB from ${shortDate(S.first)} to ${shortDate(S.last)}, not yet on a statement.` +
+      ((S.not_counted || []).length ? ` ${plural(S.not_counted.length, "deposit")} not counted until named: ${S.not_counted.map(x => `${fmtWhole$(Math.round(money(x.amount)))} on ${shortDate(x.date)}`).join(", ")}.` : "") }));
     holder.append(top);
     const exp = v === now && I.expected && I.expected.year === v ? I.expected : null;
     if (exp) {
@@ -5054,6 +5060,8 @@ function expectedCard(exp) {
       h("span", { class: "main" }, h("span", { class: "title" }, h("span", { class: "sw2 s0" + (c === "later" ? " faint" : "") }), t)), h("span", { class: "amt", text: fmtWhole$(Math.round(v)) })))),
     exp.months.some(m => m[2] === "logged on the page") ? h("p", { class: "small muted", text: "Counted from what you logged on this page, until your year tab has the month: " +
       exp.months.filter(m => m[2] === "logged on the page").map(m => `${mon(m[0])} ${fmtWhole$(Math.round(m[1]))}`).join(", ") + ". The tab then replaces it, so nothing is counted twice." }) : null,
+    exp.months.some(m => m[2] === "seen in YNAB") ? h("p", { class: "small muted", text: "Counted from the deposits YNAB has seen in the corporation's chequing, until the statement is read: " +
+      exp.months.filter(m => m[2] === "seen in YNAB").map(m => `${mon(m[0])} ${fmtWhole$(Math.round(m[1]))}`).join(", ") + ". The statement then replaces them, so nothing is counted twice." }) : null,
     ((SNAP.income || {}).logged_not_counted || []).length ? h("p", { class: "small muted", text: "Not counted until your year tab has it in dollars: " +
       SNAP.income.logged_not_counted.map(x => `${x.currency} ${Number(x.amount).toLocaleString("en-CA")} on ${shortDate(x.date)}`).join(", ") + "." }) : null,
     (exp.counted_from_calendar || []).length ? h("p", { class: "small muted", text: "Counted from your calendar: " + (() => {
